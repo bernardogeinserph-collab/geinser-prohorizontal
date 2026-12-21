@@ -11,7 +11,7 @@ return new File([bl],'foto.jpg',{type:'image/jpeg'})}catch(e){return file}}
 // Sube un archivo y devuelve {url} o {error}
 export async function subir(carpeta,file){
 const f=await comprimir(file);if(f.size>15*1024*1024)return{error:'El archivo supera 15 MB'}
-const path=carpeta+'/'+Date.now()+'.'+(f.name.split('.').pop()||'bin').toLowerCase()
+const path=carpeta+'/'+Date.now()+'-'+Math.random().toString(36).slice(2,7)+'.'+(f.name.split('.').pop()||'bin').toLowerCase()
 const{error}=await supabase.storage.from('geinser-fotos').upload(path,f,{upsert:true})
 if(error)return{error:error.message}
 return{url:supabase.storage.from('geinser-fotos').getPublicUrl(path).data.publicUrl}}

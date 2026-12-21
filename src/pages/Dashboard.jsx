@@ -347,6 +347,7 @@ const dataF=data.filter(t=>{
   if(filtro==='completadas')return t.estado==='Completada'
   return true
 })
+const MAX_FOTOS=10
 function armarHist(base,tipo,nota){return[...(Array.isArray(base)?base:[]),{fecha:new Date().toISOString(),tipo,usuario:perfil?.nombre||'Usuario',nota}]}
 async function save(){
   if(!form.titulo){showT('El titulo es requerido','error');return}
@@ -393,15 +394,21 @@ if(path)supabase.storage.from('geinser-fotos').remove([path])
 showT('Foto eliminada');if(det?.id===t.id)setDet(d=>({...d,fotos:fa,historial:hist}))
 }
 async function addFoto(e,t){
-  const file=e.target.files[0];if(!file)return;setSubiendo(true)
-  const u=await subir('tareas/'+t.id,file)
-  if(u.error){showT('No se subió la foto: '+u.error,'error');setSubiendo(false);return}
-  const fa=[...(Array.isArray(t.fotos)?t.fotos:[]),u.url]
-  const hist=armarHist(t.historial,'foto','Foto de evidencia agregada')
+  const todas=[...e.target.files];e.target.value='';if(!todas.length||subiendo)return
+  const files=todas.slice(0,MAX_FOTOS),urls=[];let fallo=''
+  for(const[i,f]of files.entries()){setSubiendo(files.length>1?`Subiendo foto ${i+1} de ${files.length}...`:'Subiendo foto...');const u=await subir('tareas/'+t.id,f).catch(x=>({error:x.message}));if(u.error)fallo=u.error;else urls.push(u.url)}
+  if(!urls.length){setSubiendo(false);showT('No se subió: '+fallo,'error');return}
+  const act=data.find(x=>x.id===t.id)||t
+  const fa=[...(Array.isArray(act.fotos)?act.fotos:[]),...urls]
+  const hist=armarHist(act.historial,'foto',urls.length===1?'Foto de evidencia agregada':urls.length+' fotos de evidencia agregadas')
   const res=await update(t.id,{fotos:fa,historial:hist})
   setSubiendo(false)
-  if(res.error){showT('Error guardando foto: '+res.error.message,'error');return}
-  showT('Foto guardada');if(det?.id===t.id)setDet(d=>({...d,fotos:fa,historial:hist}))
+  if(res.error){showT('Error: '+res.error.message,'error');return}
+  setDet(d=>d?.id===t.id?{...d,fotos:fa,historial:hist}:d)
+  const mal=files.length-urls.length
+  if(mal)showT(`Se guardaron ${urls.length} de ${files.length} fotos. Vuelve a intentar con las demás`,'error')
+  else if(todas.length>files.length)showT(`Se guardaron las primeras ${MAX_FOTOS}. Sube las demás en otra tanda`)
+  else showT(urls.length===1?'Foto guardada':urls.length+' fotos guardadas')
 }
 const cE={Pendiente:'#6b7280','En progreso':GB,Completada:'#059669',Cancelada:'#dc2626'}
 const ic={creacion:'🆕',edicion:'✏️',avance:'📈',comentario:'💬',foto:'📷',completada:'✅'}
@@ -436,7 +443,7 @@ return(<div>
 <div style={{display:'flex',gap:5}} onClick={e=>e.stopPropagation()}>
 {t.estado!=='Completada'&&<button onClick={()=>completar(t)} style={{background:'#f0fdf4',border:'none',borderRadius:7,padding:'5px 8px',cursor:'pointer',color:'#059669',fontSize:11,fontWeight:700}}>Completar</button>}
 <button onClick={()=>{setForm(Object.fromEntries(Object.keys(FD).map(k=>[k,t[k]??FD[k]])));setEdit(t);setShow(true)}} style={{background:'#f3f4f6',border:'none',borderRadius:7,padding:'5px 8px',cursor:'pointer',fontSize:11,fontWeight:700}}>Editar</button>
-<label style={{background:'#e8f4fd',borderRadius:7,padding:'5px 8px',cursor:'pointer',color:GB,display:'flex',alignItems:'center'}}><Camera size={12}/><input type="file" accept="image/*" style={{display:'none'}} onChange={e=>addFoto(e,t)} disabled={subiendo}/></label>
+<label style={{background:'#e8f4fd',borderRadius:7,padding:'5px 8px',cursor:'pointer',color:GB,display:'flex',alignItems:'center'}}><Camera size={12}/><input type="file" accept="image/*" multiple style={{display:'none'}} onChange={e=>addFoto(e,t)} disabled={!!subiendo}/></label>
 <button onClick={e=>{if(window.confirm('Eliminar esta tarea?'))remove(t.id)}} style={{background:'#fef2f2',border:'none',borderRadius:7,padding:'5px 8px',cursor:'pointer',color:'#dc2626'}}><Trash2 size={12}/></button>
 </div></div>)})}
 </div>
@@ -447,7 +454,7 @@ return(<div>
 {det.estado!=='Completada'&&(avRapido===det.id?<div style={{display:'flex',gap:5,alignItems:'center',flexWrap:'wrap'}}>{[25,50,75].map(p=><button key={p} onClick={()=>setAvance(det,p)} style={{flex:1,minWidth:48,background:GB,color:'#fff',border:'none',borderRadius:7,padding:6,cursor:'pointer',fontSize:12,fontWeight:700}}>{p}%</button>)}<input type="number" min="0" max="100" aria-label="Otro porcentaje" defaultValue={det.progreso||0} onKeyDown={e=>{if(e.key==='Enter')setAvance(det,e.target.value)}} style={{...inp,width:64,textAlign:'center'}}/><button onClick={e=>setAvance(det,e.currentTarget.previousSibling.value)} style={{background:GD,color:'#fff',border:'none',borderRadius:7,padding:'6px 10px',cursor:'pointer',fontSize:12,fontWeight:700}}>Guardar</button><button onClick={()=>setAvRapido(null)} style={{background:'#f3f4f6',border:'none',borderRadius:7,padding:'5px 8px',cursor:'pointer'}}>x</button></div>:<button onClick={()=>setAvRapido(det.id)} style={{width:'100%',background:'#f0f7ff',border:'1.5px solid #bfdbfe',borderRadius:8,padding:7,cursor:'pointer',color:GB,fontWeight:700,fontSize:12}}>Actualizar avance</button>)}</div>
 {det.observaciones&&<div style={{marginBottom:12}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:4}}>OBSERVACIONES</div><div style={{background:'#fffbeb',borderRadius:8,padding:10,fontSize:13}}>{det.observaciones}</div></div>}
 {Array.isArray(det.fotos)&&det.fotos.length>0&&<div style={{marginBottom:14}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:6}}>FOTOS ({det.fotos.length})</div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(80px,1fr))',gap:5}}>{det.fotos.map((f,i)=><div key={i} style={{position:'relative'}}><a href={f} target="_blank" rel="noreferrer"><img src={f} alt="" style={{width:'100%',height:65,objectFit:'cover',borderRadius:7,display:'block'}}/></a><button onClick={()=>delFoto(det,f)} style={{position:'absolute',top:2,right:2,background:'rgba(220,38,38,0.9)',color:'#fff',border:'none',borderRadius:'50%',width:18,height:18,fontSize:11,lineHeight:'16px',cursor:'pointer',padding:0}}>×</button></div>)}</div></div>}
-<div style={{marginBottom:14}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:6}}>COMENTARIO / NOVEDAD</div><textarea value={comentNuevo} onChange={e=>setComentNuevo(e.target.value)} style={{...inp,resize:'vertical',minHeight:55,marginBottom:5}} placeholder="Escribe una novedad, comentario o avance..."/><div style={{display:'flex',gap:8}}><button onClick={()=>addComentario(det)} disabled={!comentNuevo.trim()} style={{flex:1,background:comentNuevo.trim()?GB:'#9ca3af',color:'#fff',border:'none',borderRadius:8,padding:'7px 0',cursor:comentNuevo.trim()?'pointer':'not-allowed',fontWeight:700,fontSize:13}}>Guardar comentario</button><label style={{display:'flex',alignItems:'center',gap:5,background:'#e8f4fd',borderRadius:8,padding:'7px 12px',cursor:'pointer',color:GB,fontWeight:700,fontSize:13}}><Camera size={13}/>Foto<input type="file" accept="image/*" style={{display:'none'}} onChange={e=>addFoto(e,det)} disabled={subiendo}/></label></div>{subiendo&&<div style={{marginTop:6,fontSize:12,color:GB}}>Subiendo foto...</div>}</div>
+<div style={{marginBottom:14}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:6}}>COMENTARIO / NOVEDAD</div><textarea value={comentNuevo} onChange={e=>setComentNuevo(e.target.value)} style={{...inp,resize:'vertical',minHeight:55,marginBottom:5}} placeholder="Escribe una novedad, comentario o avance..."/><div style={{display:'flex',gap:8}}><button onClick={()=>addComentario(det)} disabled={!comentNuevo.trim()} style={{flex:1,background:comentNuevo.trim()?GB:'#9ca3af',color:'#fff',border:'none',borderRadius:8,padding:'7px 0',cursor:comentNuevo.trim()?'pointer':'not-allowed',fontWeight:700,fontSize:13}}>Guardar comentario</button><label style={{display:'flex',alignItems:'center',gap:5,background:'#e8f4fd',borderRadius:8,padding:'7px 12px',cursor:'pointer',color:GB,fontWeight:700,fontSize:13}}><Camera size={13}/>Fotos<input type="file" accept="image/*" multiple style={{display:'none'}} onChange={e=>addFoto(e,det)} disabled={!!subiendo}/></label></div><div style={{marginTop:6,fontSize:12,color:subiendo?GB:'#6b7280'}}>{subiendo||`Puedes elegir hasta ${MAX_FOTOS} fotos a la vez`}</div></div>
 {Array.isArray(det.historial)&&det.historial.length>0&&<div style={{marginBottom:14}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:6}}>HISTORIAL DE GESTION</div><div style={{maxHeight:180,overflowY:'auto',display:'flex',flexDirection:'column',gap:4}}>{[...det.historial].reverse().map((h,i)=><div key={i} style={{display:'flex',gap:7,padding:'5px 9px',background:'#f9fafb',borderRadius:7,fontSize:12}}><span>{ic[h.tipo]||'📌'}</span><div><div style={{color:GD,fontWeight:600}}>{h.nota}</div><div style={{color:'#9ca3af',fontSize:10}}>{h.usuario} · {new Date(h.fecha).toLocaleDateString('es-CO',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div></div></div>)}</div></div>}
 <div style={{display:'flex',gap:8,paddingTop:12,borderTop:'1px solid #e5e7eb'}}>{det.estado!=='Completada'&&<button onClick={()=>completar(det)} style={{flex:1,background:'#059669',color:'#fff',border:'none',borderRadius:8,padding:10,cursor:'pointer',fontWeight:800}}>Marcar completada</button>}<button onClick={()=>{setDet(null);setForm(Object.fromEntries(Object.keys(FD).map(k=>[k,det[k]??FD[k]])));setEdit(det);setShow(true)}} style={{flex:1,background:'#f3f4f6',border:'none',borderRadius:8,padding:10,cursor:'pointer',fontWeight:700}}>Editar</button></div>
 </Modal>}
