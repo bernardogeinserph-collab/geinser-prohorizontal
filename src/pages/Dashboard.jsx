@@ -2,318 +2,49 @@ import{useState,useEffect}from'react'
 import{useAuth}from'../context/AuthContext'
 import{useTable}from'../hooks/useSupabase'
 import{supabase}from'../lib/supabase'
+import{subir,isoLocal,diasHasta,sumarMeses,traerDatos}from'../lib/util'
+import{calcAlertas,semaforo}from'../lib/alertas'
+import ErrorBoundary from'../components/ErrorBoundary'
+import ModalInforme from'../components/ModalInforme'
 import{Building2,Users,Briefcase,Shield,CheckSquare,Wrench,TrendingUp,LogOut,Plus,Edit2,Trash2,X,CheckCircle,AlertTriangle,ArrowLeft,UserPlus,Bell,Camera,Download,MessageSquare,Zap,HardDrive,Search,ChevronRight,Menu,UserCog}from'lucide-react'
 const GB='#1e6fae',GD='#0d2d4a',GG='#c9a227'
 const fmt=d=>d?new Date(d+'T00:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'short',year:'numeric'}):'—'
 const fmtM=v=>{const n=Number(v)||0;if(n>=1000000)return'$'+(n/1000000).toFixed(1)+'M';if(n>=1000)return'$'+Math.round(n/1000)+'K';return'$'+n.toLocaleString('es-CO')}
-const daysTo=d=>d?Math.ceil((new Date(d+'T00:00:00')-new Date())/864e5):null
+const daysTo=d=>diasHasta(d)
 const isMob=()=>window.innerWidth<768
 const inp={width:'100%',padding:'9px 12px',border:'1.5px solid #e5e7eb',borderRadius:10,fontSize:13,outline:'none',boxSizing:'border-box'}
 function F({label,children,req}){return(<div style={{marginBottom:12}}><label style={{display:'block',fontSize:12,fontWeight:700,color:'#374151',marginBottom:5}}>{label}{req&&<span style={{color:'#dc2626'}}> *</span>}</label>{children}</div>)}
 function Toast({msg,type}){return(<div style={{position:'fixed',bottom:80,right:16,background:type==='success'?'#065f46':'#991b1b',color:'#fff',borderRadius:12,padding:'12px 20px',fontWeight:700,fontSize:14,zIndex:9999,display:'flex',alignItems:'center',gap:8,maxWidth:'90vw'}}>{type==='success'?<CheckCircle size={16}/>:<AlertTriangle size={16}/>}{msg}</div>)}
-function Modal({title,onClose,children,wide}){return(<div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.5)',zIndex:2000,display:'flex',alignItems:'flex-end',justifyContent:'center',padding:'0'}} onClick={onClose}><div style={{background:'#fff',borderRadius:'20px 20px 0 0',padding:24,width:'100%',maxWidth:720,maxHeight:'90vh',overflowY:'auto'}} onClick={e=>e.stopPropagation()}><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:20}}><h2 style={{margin:0,fontSize:18,fontWeight:800,color:GD}}>{title}</h2><button onClick={onClose} style={{background:'#f3f4f6',border:'none',borderRadius:'50%',width:32,height:32,cursor:'pointer'}}><X size={16}/></button></div>{children}</div></div>)}
+function Modal({title,onClose,children,wide}){return(<div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.5)',zIndex:2000,display:'flex',alignItems:'flex-end',justifyContent:'center',padding:'0'}}><div role="dialog" aria-modal="true" aria-label={title} style={{background:'#fff',borderRadius:'20px 20px 0 0',padding:24,width:'100%',maxWidth:720,maxHeight:'90vh',overflowY:'auto'}}><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:20}}><h2 style={{margin:0,fontSize:18,fontWeight:800,color:GD}}>{title}</h2><button onClick={onClose} style={{background:'#f3f4f6',border:'none',borderRadius:'50%',width:32,height:32,cursor:'pointer'}} aria-label="Cerrar"><X size={16}/></button></div>{children}</div></div>)}
 function Bdg({t,color,bg}){return <span style={{background:bg||color+'18',color,fontSize:10,borderRadius:20,padding:'2px 9px',fontWeight:700,whiteSpace:'nowrap'}}>{t}</span>}
 
-const MESES_INF=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
-async function cargarJsPDF(){
-if(window.jspdf?.jsPDF&&window.jspdf.jsPDF.API?.autoTable)return window.jspdf
-if(!window.jspdf)await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)})
-await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://unpkg.com/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)})
-return window.jspdf
-}
-async function imgData(url){
-try{const r=await fetch(url);const b=await r.blob();return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>res(null);fr.readAsDataURL(b)})}catch(e){return null}
-}
-async function genInformePDF({copropiedades,getDelegado,tipoInf,mesInf,anioInf}){
-const{jsPDF}=await cargarJsPDF()
-const ini=tipoInf==='mes'?new Date(anioInf,mesInf,1):new Date(anioInf,0,1)
-const fin=tipoInf==='mes'?new Date(anioInf,mesInf+1,0,23,59,59):new Date(anioInf,11,31,23,59,59)
-const enP=f=>{if(!f)return false;const d=new Date(f.length<=10?f+'T00:00:00':f);return d>=ini&&d<=fin}
-const perLabel=tipoInf==='mes'?MESES_INF[mesInf]+' de '+anioInf:'Año '+anioInf
-const fmtM=v=>{const n=Number(v)||0;return '$'+n.toLocaleString('es-CO')}
-const doc=new jsPDF()
-const W=doc.internal.pageSize.getWidth()
-const AZ=[13,45,74],AB=[30,111,174],DO=[201,162,39],VE=[5,150,105],RO=[220,38,38],AM=[217,119,6],GR=[107,114,128]
-let pagina=0
-function header(sub){
-doc.setFillColor(...AZ);doc.rect(0,0,W,30,'F')
-doc.setFillColor(...DO);doc.rect(0,30,W,1.5,'F')
-doc.setTextColor(...DO);doc.setFontSize(19);doc.setFont(undefined,'bold');doc.text('GEINSER',14,12)
-doc.setTextColor(255,255,255);doc.setFontSize(6.5);doc.setFont(undefined,'normal');doc.text('P R O H O R I Z O N T A L',14,17)
-doc.setFontSize(11);doc.setFont(undefined,'bold');doc.text('INFORME DE GESTION',14,26)
-doc.setFontSize(9);doc.setFont(undefined,'normal');doc.text(sub.substring(0,60),W-14,22,{align:'right'})
-doc.setFontSize(8);doc.setTextColor(200);doc.text(perLabel,W-14,27,{align:'right'})
-}
-function kpi(x,y,w,valor,label,color){
-doc.setFillColor(250,250,252);doc.setDrawColor(228,231,235);doc.roundedRect(x,y,w,17,2,2,'FD')
-doc.setFillColor(...color);doc.rect(x,y,1.6,17,'F')
-doc.setTextColor(...color);doc.setFontSize(13);doc.setFont(undefined,'bold');doc.text(String(valor),x+5,y+8)
-doc.setTextColor(...GR);doc.setFontSize(5.6);doc.setFont(undefined,'normal');doc.text(label.toUpperCase(),x+5,y+13.5)
-}
-function barras(x,y,w,titulo,datos){
-doc.setTextColor(...AZ);doc.setFontSize(9);doc.setFont(undefined,'bold');doc.text(titulo,x,y);y+=4
-const max=Math.max(...datos.map(d=>d.v),1)
-for(const d of datos){
-doc.setTextColor(80);doc.setFontSize(6.5);doc.setFont(undefined,'normal');doc.text(d.l,x,y+3)
-const bw=Math.max((d.v/max)*(w-52),1)
-doc.setFillColor(235,238,242);doc.roundedRect(x+34,y,w-52,4,1,1,'F')
-doc.setFillColor(...d.c);doc.roundedRect(x+34,y,bw,4,1,1,'F')
-doc.setTextColor(...AZ);doc.setFont(undefined,'bold');doc.text(String(d.v),x+34+(w-52)+3,y+3.4)
-y+=7}
-return y+3
-}
-function seccion(y,titulo,color){
-if(y>255){doc.addPage();header(tituloDoc);y=40}
-doc.setFillColor(...color);doc.rect(14,y,2.2,7,'F')
-doc.setTextColor(...AZ);doc.setFontSize(10.5);doc.setFont(undefined,'bold');doc.text(titulo,19,y+5.2)
-return y+10
-}
-let tituloDoc=''
-for(const cop of copropiedades){
-tituloDoc=cop.nombre
-if(pagina>0)doc.addPage()
-pagina++
-header(cop.nombre)
-let y=40
-// Consultar datos de todos los modulos
-const[rT,rC,rP,rM,rK,rQ,rS,rO,rRL]=await Promise.all([
-supabase.from('tareas').select('*').eq('copropiedad_id',cop.id),
-supabase.from('contratos').select('*').eq('copropiedad_id',cop.id),
-supabase.from('polizas').select('*').eq('copropiedad_id',cop.id),
-supabase.from('mantenimientos').select('*').eq('copropiedad_id',cop.id),
-supabase.from('cartera').select('*').eq('copropiedad_id',cop.id),
-supabase.from('pqrs').select('*').eq('copropiedad_id',cop.id),
-supabase.from('sgsst').select('*').eq('copropiedad_id',cop.id),
-supabase.from('obras').select('*').eq('copropiedad_id',cop.id),
-supabase.from('representacion_legal').select('*').eq('copropiedad_id',cop.id)])
-const tareas=rT.data||[],contratos=rC.data||[],polizas=rP.data||[],mants=rM.data||[],cartera=rK.data||[],pqrs=rQ.data||[],sgsst=rS.data||[],obras=rO.data||[]
-const repLegal=rRL.data||[]
-const tP=tareas.filter(t=>enP(t.created_at)||enP(t.fecha_limite)||(Array.isArray(t.historial)&&t.historial.some(h=>enP(h.fecha))))
-const acts=tareas.reduce((a,t)=>{if(Array.isArray(t.historial))t.historial.forEach(h=>{if(enP(h.fecha))a.push(h)});return a},[])
-const comp=tP.filter(t=>t.estado==='Completada')
-const cumpl=tP.length?Math.round(comp.length/tP.length*100):0
-const avProm=tP.length?Math.round(tP.reduce((s,t)=>s+(Number(t.progreso)||0),0)/tP.length):0
-const pqrsP=pqrs.filter(p=>enP(p.created_at)||enP(p.fecha_recepcion))
-const pqrsRes=pqrsP.filter(p=>['Resuelta','Cerrada'].includes(p.estado))
-const mantsP=mants.filter(m=>enP(m.created_at)||enP(m.fecha_programada)||enP(m.fecha))
-const sgsstP=sgsst.filter(s=>enP(s.created_at)||enP(s.fecha_programada)||enP(s.fecha_ejecutada))
-const hoy2=new Date()
-const contVig=contratos.filter(x=>{const f=x.fecha_vencimiento||x.fecha_fin;return !f||new Date(f)>=hoy2})
-// Datos del edificio
-doc.setTextColor(...GR);doc.setFontSize(8)
-const deleg=(getDelegado&&getDelegado(cop))||'Sin asignar'
-doc.text('Direccion: '+(cop.direccion||'-')+'    |    Unidades: '+(cop.unidades||'-')+'    |    Administrador delegado: '+deleg,14,y);y+=4
-doc.text('Fecha de elaboracion: '+new Date().toLocaleDateString('es-CO',{day:'2-digit',month:'long',year:'numeric'}),14,y);y+=8
-// KPIs fila 1 y 2
-doc.setTextColor(...AZ);doc.setFontSize(11);doc.setFont(undefined,'bold');doc.text('1. Indicadores del periodo',14,y);y+=4
-const kw=(W-28-9)/4
-kpi(14,y,kw,tP.length,'Tareas gestionadas',AB);kpi(14+kw+3,y,kw,comp.length,'Completadas',VE)
-kpi(14+(kw+3)*2,y,kw,cumpl+'%','Cumplimiento',cumpl>=70?VE:cumpl>=40?AM:RO)
-kpi(14+(kw+3)*3,y,kw,avProm+'%','Avance promedio',AB);y+=20
-kpi(14,y,kw,pqrsP.length,'PQRs recibidas',AM);kpi(14+kw+3,y,kw,pqrsRes.length,'PQRs resueltas',VE)
-kpi(14+(kw+3)*2,y,kw,mantsP.length,'Mantenimientos',[8,145,178])
-kpi(14+(kw+3)*3,y,kw,sgsstP.length,'Actividades SST',[124,58,237]);y+=24
-// Graficos
-doc.setTextColor(...AZ);doc.setFontSize(11);doc.setFont(undefined,'bold');doc.text('2. Analisis de gestion',14,y);y+=6
-const porEstado=['Pendiente','En progreso','Completada','Cancelada'].map(e=>({l:e,v:tP.filter(t=>t.estado===e).length,c:e==='Completada'?VE:e==='En progreso'?AB:e==='Cancelada'?RO:GR}))
-const porPrior=['Alta','Media','Baja'].map(p=>({l:'Prioridad '+p,v:tP.filter(t=>t.prioridad===p).length,c:p==='Alta'?RO:p==='Media'?AM:VE}))
-const y1=barras(14,y,(W-34)/2,'Tareas por estado',porEstado)
-const y2=barras(14+(W-28)/2+3,y,(W-34)/2,'Tareas por prioridad',porPrior)
-y=Math.max(y1,y2)+2
-const actBar=[{l:'Comentarios',v:acts.filter(a=>a.tipo==='comentario').length,c:AB},{l:'Fotos',v:acts.filter(a=>a.tipo==='foto').length,c:[124,58,237]},{l:'Avances',v:acts.filter(a=>a.tipo==='avance').length,c:AM},{l:'Completadas',v:acts.filter(a=>a.tipo==='completada').length,c:VE}]
-y=barras(14,y,(W-34)/2,'Actividad registrada por el delegado',actBar)
-// 3. Contratos
-if(contratos.length){
-y=seccion(y,'3. Contratos de servicios',[124,58,237])
-doc.autoTable({startY:y,head:[['Proveedor','Servicio','Valor','Vencimiento','Estado']],
-body:contratos.map(x=>{const f=x.fecha_vencimiento||x.fecha_fin;const d=f?Math.ceil((new Date(f+'T00:00:00')-hoy2)/864e5):null;return[x.proveedor||x.nombre_proveedor||'-',x.servicio||x.objeto||'-',x.valor?fmtM(x.valor):'-',f?new Date(f+'T00:00:00').toLocaleDateString('es-CO'):'-',d===null?'-':d<0?'VENCIDO':d<=90?'Vence en '+d+'d':'Vigente']}),
-theme:'striped',headStyles:{fillColor:[124,58,237],fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14},
-didParseCell:d=>{if(d.section==='body'&&d.column.index===4){const v=String(d.cell.raw);if(v==='VENCIDO')d.cell.styles.textColor=RO;else if(v.startsWith('Vence'))d.cell.styles.textColor=AM;else if(v==='Vigente')d.cell.styles.textColor=VE}}})
-y=doc.lastAutoTable.finalY+6}
-// 4. Polizas
-if(polizas.length){
-y=seccion(y,(contratos.length?'4':'3')+'. Polizas de zonas comunes',[8,145,178])
-doc.autoTable({startY:y,head:[['Aseguradora','No. Poliza','Inicio vigencia','Fin vigencia','Valor asegurado','Prima']],
-body:polizas.map(x=>{const d=x.fin_vigencia?Math.ceil((new Date(x.fin_vigencia+'T00:00:00')-hoy2)/864e5):null;return[x.aseguradora||'-',x.numero_poliza||'-',x.inicio_vigencia?new Date(x.inicio_vigencia+'T00:00:00').toLocaleDateString('es-CO'):'-',(x.fin_vigencia?new Date(x.fin_vigencia+'T00:00:00').toLocaleDateString('es-CO'):'-')+(d!==null&&d>=0&&d<=90?' ('+d+'d)':d!==null&&d<0?' VENCIDA':''),fmtM(x.valor_asegurado),fmtM(x.costo_prima)]}),
-theme:'striped',headStyles:{fillColor:[8,145,178],fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14}})
-y=doc.lastAutoTable.finalY+6}
-// Rep legal
-if(repLegal.length){
-y=seccion(y,'Representacion legal ante la alcaldia',[180,83,9])
-doc.autoTable({startY:y,head:[['Representante','No. registro','Entidad','Inicio','Vencimiento','Estado']],
-body:repLegal.map(x=>{const d=x.fecha_vencimiento?Math.ceil((new Date(x.fecha_vencimiento+'T00:00:00')-hoy2)/864e5):null;return[x.representante||'-',x.numero_registro||'-',x.entidad||'Alcaldia',x.fecha_inicio?new Date(x.fecha_inicio+'T00:00:00').toLocaleDateString('es-CO'):'-',x.fecha_vencimiento?new Date(x.fecha_vencimiento+'T00:00:00').toLocaleDateString('es-CO'):'-',d===null?'-':d<0?'VENCIDA':d<=90?'Vence en '+d+'d':'Vigente']}),
-theme:'striped',headStyles:{fillColor:[180,83,9],fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14},
-didParseCell:d=>{if(d.section==='body'&&d.column.index===5){const v=String(d.cell.raw);if(v==='VENCIDA')d.cell.styles.textColor=RO;else if(v.startsWith('Vence'))d.cell.styles.textColor=AM;else if(v==='Vigente')d.cell.styles.textColor=VE}}})
-y=doc.lastAutoTable.finalY+6}
-// 5. Tareas detalle
-if(tP.length){
-y=seccion(y,'Gestion de tareas del periodo',AB)
-doc.autoTable({startY:y,head:[['Tarea','Estado','Prioridad','Avance','Fecha limite','Responsable','Costo']],
-body:tP.map(t=>[t.titulo||'-',t.estado||'-',t.prioridad||'-',(t.progreso||0)+'%',t.fecha_limite?new Date(t.fecha_limite+'T00:00:00').toLocaleDateString('es-CO'):'-',t.responsable||'-',Number(t.costo)>0?fmtM(t.costo):'-']),
-theme:'striped',headStyles:{fillColor:AZ,fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14},
-didParseCell:d=>{if(d.section==='body'&&d.column.index===1&&d.cell.raw==='Completada')d.cell.styles.textColor=VE}})
-y=doc.lastAutoTable.finalY+3
-const costoEjec=comp.reduce((s,t)=>s+(Number(t.costo)||0),0)
-const costoTotal=tP.reduce((s,t)=>s+(Number(t.costo)||0),0)
-if(costoTotal>0){doc.setFontSize(8.5);doc.setTextColor(...AZ);doc.setFont(undefined,'bold')
-doc.text('Costo de trabajos ejecutados (completados): '+fmtM(costoEjec)+'    |    Costo total registrado en el periodo: '+fmtM(costoTotal),14,y+3);doc.setFont(undefined,'normal');y+=8}
-y+=3}
-// 6. Mantenimientos
-if(mantsP.length){
-y=seccion(y,'Mantenimientos',VE)
-doc.autoTable({startY:y,head:[['Equipo/Area','Tipo','Fecha','Estado','Costo']],
-body:mantsP.map(m=>[m.equipo||m.area||m.descripcion||'-',m.tipo||'-',(m.fecha_programada||m.fecha)?new Date((m.fecha_programada||m.fecha)+'T00:00:00').toLocaleDateString('es-CO'):'-',m.estado||'-',m.costo?fmtM(m.costo):'-']),
-theme:'striped',headStyles:{fillColor:VE,fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14}})
-y=doc.lastAutoTable.finalY+6}
-// 7. PQRs
-if(pqrsP.length){
-y=seccion(y,'PQRs (Peticiones, Quejas y Reclamos)',[229,62,62])
-doc.autoTable({startY:y,head:[['No.','Tipo','Solicitante','Descripcion','Estado']],
-body:pqrsP.map(p=>[p.numero||'-',p.tipo||'-',p.nombre_solicitante||'-',(p.descripcion||'').substring(0,45),p.estado||'-']),
-theme:'striped',headStyles:{fillColor:[229,62,62],fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14},
-didParseCell:d=>{if(d.section==='body'&&d.column.index===4&&['Resuelta','Cerrada'].includes(String(d.cell.raw)))d.cell.styles.textColor=VE}})
-y=doc.lastAutoTable.finalY+6}
-// 8. Cartera
-if(cartera.length){
-const tD=cartera.reduce((s,x)=>s+(Number(x.monto_deuda)||0),0),tR=cartera.reduce((s,x)=>s+(Number(x.monto_recuperado)||0),0)
-y=seccion(y,'Gestion de cartera',RO)
-doc.autoTable({startY:y,head:[['Unidad','Deuda','Recuperado','Estado']],
-body:[...cartera.map(x=>[x.unidad||'-',fmtM(x.monto_deuda),fmtM(x.monto_recuperado),x.estado||'-']),[{content:'TOTAL',styles:{fontStyle:'bold'}},{content:fmtM(tD),styles:{fontStyle:'bold'}},{content:fmtM(tR),styles:{fontStyle:'bold',textColor:VE}},'']],
-theme:'striped',headStyles:{fillColor:RO,fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14}})
-y=doc.lastAutoTable.finalY+6}
-// 9. SG-SST
-if(sgsstP.length){
-y=seccion(y,'Seguridad y Salud en el Trabajo (SG-SST)',[8,145,178])
-doc.autoTable({startY:y,head:[['Actividad','Programada','Ejecutada','Responsable','Estado']],
-body:sgsstP.map(s=>[s.actividad||'-',s.fecha_programada?new Date(s.fecha_programada+'T00:00:00').toLocaleDateString('es-CO'):'-',s.fecha_ejecutada?new Date(s.fecha_ejecutada+'T00:00:00').toLocaleDateString('es-CO'):'-',s.responsable||'-',s.completada?'Completada':'Pendiente']),
-theme:'striped',headStyles:{fillColor:[8,145,178],fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14},
-didParseCell:d=>{if(d.section==='body'&&d.column.index===4&&d.cell.raw==='Completada')d.cell.styles.textColor=VE}})
-y=doc.lastAutoTable.finalY+6}
-// 10. Obras
-const obrasP=obras.filter(o=>enP(o.created_at)||enP(o.fecha_inicio))
-if(obrasP.length){
-y=seccion(y,'Obras y mejoras',[249,115,22])
-doc.autoTable({startY:y,head:[['Obra','Contratista','Avance','Costo','Estado']],
-body:obrasP.map(o=>[o.nombre||o.descripcion||'-',o.contratista||'-',(o.progreso||o.avance||0)+'%',o.costo?fmtM(o.costo):'-',o.estado||'-']),
-theme:'striped',headStyles:{fillColor:[249,115,22],fontSize:6.5},bodyStyles:{fontSize:6.5},margin:{left:14,right:14}})
-y=doc.lastAutoTable.finalY+6}
-// Evidencias
-const conFotos=tP.filter(t=>Array.isArray(t.fotos)&&t.fotos.length>0)
-if(conFotos.length){
-y=seccion(y,'Registro fotografico de la gestion',DO)
-for(const t of conFotos){
-if(y>230){doc.addPage();header(cop.nombre);y=40}
-doc.setFontSize(7);doc.setTextColor(60);doc.setFont(undefined,'bold');doc.text(t.titulo||'',14,y+2);y+=4
-doc.setFont(undefined,'normal')
-let x=14
-for(const furl of t.fotos.slice(0,4)){
-const d64=await imgData(furl)
-if(d64){try{doc.addImage(d64,'JPEG',x,y,42,30)}catch(e){}}
-x+=46;if(x>W-46){x=14;y+=34}}
-y+=34}}
-// Cierre
-if(y>250){doc.addPage();header(cop.nombre);y=40}
-doc.setDrawColor(...DO);doc.setLineWidth(0.5);doc.line(14,y+4,W-14,y+4)
-doc.setTextColor(...GR);doc.setFontSize(7)
-doc.text('Informe generado por la plataforma Geinser Prohorizontal como soporte de la gestion administrativa del periodo. Elaborado por: '+deleg,14,y+10,{maxWidth:W-28})
-}
-const pages=doc.internal.getNumberOfPages()
-for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(6.5);doc.setTextColor(160);doc.text('Geinser Prohorizontal · Informe de Gestion · '+perLabel+' · Pag. '+i+' de '+pages,W/2,291,{align:'center'})}
-const fname='Informe_'+(tipoInf==='mes'?MESES_INF[mesInf]+'_':'Anual_')+anioInf+(copropiedades.length===1?'_'+copropiedades[0].nombre.replace(/[^a-zA-Z0-9]/g,'_'):'')+'_Geinser.pdf'
-doc.save(fname)
-}
-
-function PanelControl({onSelect}){
-const[cops,setCops]=useState([]);const[tareas,setTareas]=useState([]);const[perfiles,setPerfiles]=useState([]);const[loading,setLoading]=useState(true)
-const[showInf,setShowInf]=useState(false);const[tipoInf,setTipoInf]=useState('mes')
-const[copSel,setCopSel]=useState('todos')
-const hoyD=new Date()
-const[mesInf,setMesInf]=useState(hoyD.getMonth());const[anioInf,setAnioInf]=useState(hoyD.getFullYear())
-const[generando,setGenerando]=useState(false)
-useEffect(()=>{(async()=>{
-const[rc,rt,rp]=await Promise.all([
-supabase.from('copropiedades').select('*').order('nombre'),
-supabase.from('tareas').select('id,copropiedad_id,estado,progreso,fecha_limite,historial,titulo,prioridad,responsable,created_at,descripcion,fotos'),
-supabase.from('perfiles').select('id,nombre,rol,activo')
-])
-setCops(rc.data||[]);setTareas(rt.data||[]);setPerfiles(rp.data||[]);setLoading(false)
-})()},[])
-const hoy=new Date();hoy.setHours(0,0,0,0)
-const esVenc=t=>t.fecha_limite&&new Date(t.fecha_limite+'T00:00:00')<hoy&&t.estado!=='Completada'&&t.estado!=='Cancelada'
-const resumen=cops.map(cop=>{
-const ts=tareas.filter(t=>t.copropiedad_id===cop.id)
-const activas=ts.filter(t=>t.estado!=='Completada'&&t.estado!=='Cancelada')
-const vencidas=ts.filter(esVenc)
-const completadas=ts.filter(t=>t.estado==='Completada')
-const avance=ts.length?Math.round(ts.reduce((s,t)=>s+(Number(t.progreso)||0),0)/ts.length):0
-let ultAct=null
-ts.forEach(t=>{if(Array.isArray(t.historial))t.historial.forEach(h=>{if(!ultAct||h.fecha>ultAct.fecha)ultAct={...h,tarea:t.titulo}})})
-const delegado=perfiles.find(p=>p.id===cop.delegado_id)
-const sem=vencidas.length>0?'#dc2626':activas.length>0&&avance<50?'#d97706':'#059669'
-return{cop,delegado,activas:activas.length,vencidas:vencidas.length,completadas:completadas.length,total:ts.length,avance,ultAct,sem}
-})
-const gTot={
-edificios:cops.length,
-delegados:perfiles.filter(p=>p.rol==='delegado'&&p.activo).length,
-activas:tareas.filter(t=>t.estado!=='Completada'&&t.estado!=='Cancelada').length,
-vencidas:tareas.filter(esVenc).length
-}
-async function generarInforme(){
-setGenerando(true)
-try{
-const copsInf=copSel==='todos'?cops:cops.filter(x=>x.id===copSel)
-await genInformePDF({copropiedades:copsInf,getDelegado:cop=>perfiles.find(p=>p.id===cop.delegado_id)?.nombre,tipoInf,mesInf,anioInf})
-setShowInf(false)
-}catch(err){alert('Error generando PDF: '+err.message)}
-setGenerando(false)
-}
-if(loading)return<div style={{padding:40,textAlign:'center',color:'#9ca3af'}}>Cargando panel...</div>
+function PanelControl({onAbrir}){
+const[D,setD]=useState(null),[cops,setCops]=useState([]),[perfiles,setPerfiles]=useState([]),[err,setErr]=useState(''),[inf,setInf]=useState(false),[q,setQ]=useState(''),[fs,setFs]=useState('todos')
+useEffect(()=>{(async()=>{try{const[rc,rp,d]=await Promise.all([supabase.from('copropiedades').select('*').order('nombre'),supabase.from('perfiles').select('id,nombre,rol,activo'),traerDatos()])
+if(rc.error)throw rc.error;setCops(rc.data);setPerfiles(rp.data||[]);setD(d)}catch(e){setErr(e.message)}})()},[])
+if(err)return<div role="alert" style={{background:'#fef2f2',color:'#b91c1c',padding:16,borderRadius:12}}>No se pudo cargar el panel: {err}</div>
+if(!D)return<div style={{padding:40,textAlign:'center',color:'#6b7280'}}>Cargando panel...</div>
+const deleg=c=>perfiles.find(p=>p.id===c.delegado_id)?.nombre,al=calcAlertas(D,cops,{director:true}),cerr=t=>t.estado==='Completada'||t.estado==='Cancelada'
+const filas=cops.map(c=>{const de=k=>D[k].filter(x=>x.copropiedad_id===c.id);const n=Object.keys(D).reduce((s,k)=>s+de(k).length,0),a=al.filter(x=>x.cop===c.id),ts=de('tareas');let u=null;ts.forEach(t=>(Array.isArray(t.historial)?t.historial:[]).forEach(h=>{if(!u||h.fecha>u.fecha)u=h}));for(const k of Object.keys(D))for(const x of de(k)){const f=x.updated_at||x.created_at;if(f&&(!u||f>u.fecha))u={fecha:f,nota:'Registro actualizado'}}
+return{c,n,a,s:semaforo(a,n),v:a.filter(x=>x.venc),del:deleg(c)||'Sin asignar',act:ts.filter(t=>!cerr(t)).length,ok:ts.filter(t=>t.estado==='Completada').length,val:ts.filter(t=>t.estado!=='Cancelada').length,u,dias:u?-diasHasta(u.fecha):null}})
+const cta=k=>filas.filter(f=>f.s.k===k).length,ord={rojo:0,ambar:1,gris:2,verde:3},ver=filas.filter(f=>(fs==='todos'||f.s.k===fs)&&(f.c.nombre+' '+f.del).toLowerCase().includes(q.toLowerCase())).sort((a,b)=>ord[a.s.k]-ord[b.s.k]||b.v.length-a.v.length)
+const g={};filas.forEach(f=>{const k=g[f.del]??={e:0,ok:0,val:0,v:0,gris:0,d:null};k.e++;k.ok+=f.ok;k.val+=f.val;k.v+=f.v.length;if(f.s.k==='gris')k.gris++;if(f.dias!==null&&(k.d===null||f.dias<k.d))k.d=f.dias})
+const chip=(k,l,n,c)=><button key={k} onClick={()=>setFs(k)} aria-pressed={fs===k} style={{textAlign:'left',background:'#fff',border:'2px solid '+(fs===k?GB:'#e5e7eb'),borderRadius:12,padding:'12px 14px',cursor:'pointer'}}><div style={{fontSize:24,fontWeight:800,color:c}}>{n}</div><div style={{fontSize:12,color:'#4b5563',fontWeight:600}}>{l}</div></button>
+const th={padding:'9px 10px',textAlign:'left',fontSize:12,color:'#4b5563',whiteSpace:'nowrap'},td={padding:'9px 10px',fontSize:13,borderTop:'1px solid #eef1f5'}
 return(<div>
-<div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',flexWrap:'wrap',gap:10,marginBottom:4}}>
-<div><h2 style={{margin:'0 0 4px',fontSize:20,fontWeight:900,color:GD}}>Panel de Control</h2>
-<p style={{margin:'0 0 14px',fontSize:13,color:'#6b7280'}}>Seguimiento ejecutivo de la gestion por copropiedad</p></div>
-<button onClick={()=>setShowInf(true)} style={{background:'#fff',color:GD,border:'1.5px solid '+GD,borderRadius:12,padding:'9px 16px',fontWeight:800,cursor:'pointer',display:'flex',alignItems:'center',gap:6,fontSize:13}}>📄 Descargar informe PDF</button>
-</div>
-<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10,marginBottom:22}}>
-<div style={{background:'linear-gradient(135deg,#0d2d4a,#1e6fae)',borderRadius:14,padding:'14px 16px'}}><div style={{fontSize:26,fontWeight:900,color:'#fff'}}>{gTot.edificios}</div><div style={{fontSize:11,color:'rgba(255,255,255,0.7)',fontWeight:700}}>COPROPIEDADES</div></div>
-<div style={{background:'#fff',border:'1.5px solid #e5e7eb',borderRadius:14,padding:'14px 16px'}}><div style={{fontSize:26,fontWeight:900,color:GB}}>{gTot.delegados}</div><div style={{fontSize:11,color:'#6b7280',fontWeight:700}}>DELEGADOS</div></div>
-<div style={{background:'#fff',border:'1.5px solid #e5e7eb',borderRadius:14,padding:'14px 16px'}}><div style={{fontSize:26,fontWeight:900,color:'#d97706'}}>{gTot.activas}</div><div style={{fontSize:11,color:'#6b7280',fontWeight:700}}>TAREAS ACTIVAS</div></div>
-<div style={{background:'#fff',border:'1.5px solid '+(gTot.vencidas>0?'#fca5a5':'#e5e7eb'),borderRadius:14,padding:'14px 16px'}}><div style={{fontSize:26,fontWeight:900,color:gTot.vencidas>0?'#dc2626':'#9ca3af'}}>{gTot.vencidas}</div><div style={{fontSize:11,color:'#6b7280',fontWeight:700}}>VENCIDAS</div></div>
-</div>
-<div style={{display:'flex',flexDirection:'column',gap:12}}>
-{resumen.map(r=>(<div key={r.cop.id} onClick={()=>onSelect(r.cop)} style={{background:'#fff',border:'1.5px solid #e5e7eb',borderLeft:'5px solid '+r.sem,borderRadius:14,padding:'14px 18px',cursor:'pointer',display:'flex',flexWrap:'wrap',gap:14,alignItems:'center',boxShadow:'0 1px 3px rgba(0,0,0,0.04)'}}>
-<div style={{flex:'1 1 200px',minWidth:0}}>
-<div style={{fontWeight:900,color:GD,fontSize:15}}>{r.cop.nombre}</div>
-<div style={{fontSize:12,color:'#6b7280',display:'flex',alignItems:'center',gap:5,marginTop:2}}><Users size={12}/>{r.delegado?r.delegado.nombre:'Sin delegado asignado'}</div>
-{r.ultAct&&<div style={{fontSize:11,color:'#9ca3af',marginTop:4}}>Ultima gestion: {r.ultAct.nota?.substring(0,45)}{r.ultAct.nota?.length>45?'...':''} · {new Date(r.ultAct.fecha).toLocaleDateString('es-CO',{day:'2-digit',month:'short'})}</div>}
-{!r.ultAct&&r.total===0&&<div style={{fontSize:11,color:'#d1d5db',marginTop:4}}>Sin tareas registradas</div>}
-</div>
-<div style={{display:'flex',gap:16,alignItems:'center'}}>
-<div style={{textAlign:'center'}}><div style={{fontSize:17,fontWeight:900,color:GB}}>{r.activas}</div><div style={{fontSize:9,color:'#9ca3af',fontWeight:700}}>ACTIVAS</div></div>
-<div style={{textAlign:'center'}}><div style={{fontSize:17,fontWeight:900,color:r.vencidas>0?'#dc2626':'#d1d5db'}}>{r.vencidas}</div><div style={{fontSize:9,color:'#9ca3af',fontWeight:700}}>VENCIDAS</div></div>
-<div style={{textAlign:'center'}}><div style={{fontSize:17,fontWeight:900,color:'#059669'}}>{r.completadas}</div><div style={{fontSize:9,color:'#9ca3af',fontWeight:700}}>LISTAS</div></div>
-<div style={{width:110}}>
-<div style={{display:'flex',justifyContent:'space-between',marginBottom:3}}><span style={{fontSize:9,color:'#9ca3af',fontWeight:700}}>AVANCE</span><span style={{fontSize:11,fontWeight:900,color:GD}}>{r.avance}%</span></div>
-<div style={{background:'#e5e7eb',borderRadius:99,height:7}}><div style={{background:r.sem,borderRadius:99,height:7,width:r.avance+'%'}}/></div>
-</div>
-<ChevronRight size={16} color="#9ca3af"/>
-</div>
-</div>))}
-</div>
-{cops.length===0&&<div style={{textAlign:'center',padding:50,color:'#9ca3af'}}>No hay copropiedades registradas</div>}
-{showInf&&<Modal title="Descargar informe de gestion" onClose={()=>setShowInf(false)}>
-<div style={{display:'flex',gap:8,marginBottom:16}}>
-<button onClick={()=>setTipoInf('mes')} style={{flex:1,background:tipoInf==='mes'?GB:'#fff',color:tipoInf==='mes'?'#fff':'#6b7280',border:'1.5px solid '+(tipoInf==='mes'?GB:'#e5e7eb'),borderRadius:10,padding:'10px 0',cursor:'pointer',fontWeight:800,fontSize:13}}>Mensual</button>
-<button onClick={()=>setTipoInf('anio')} style={{flex:1,background:tipoInf==='anio'?GB:'#fff',color:tipoInf==='anio'?'#fff':'#6b7280',border:'1.5px solid '+(tipoInf==='anio'?GB:'#e5e7eb'),borderRadius:10,padding:'10px 0',cursor:'pointer',fontWeight:800,fontSize:13}}>Consolidado anual</button>
-</div>
-<F label="Edificio"><select style={inp} value={copSel} onChange={e=>setCopSel(e.target.value)}><option value="todos">Todos los edificios (consolidado)</option>{cops.map(cp=><option key={cp.id} value={cp.id}>{cp.nombre}</option>)}</select></F>
-<div style={{display:'grid',gridTemplateColumns:tipoInf==='mes'?'1fr 1fr':'1fr',gap:10,marginBottom:16,marginTop:10}}>
-{tipoInf==='mes'&&<F label="Mes"><select style={inp} value={mesInf} onChange={e=>setMesInf(Number(e.target.value))}>{MESES_INF.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></F>}
-<F label="Año"><select style={inp} value={anioInf} onChange={e=>setAnioInf(Number(e.target.value))}>{[hoyD.getFullYear(),hoyD.getFullYear()-1,hoyD.getFullYear()-2].map(a=><option key={a} value={a}>{a}</option>)}</select></F>
-</div>
-<div style={{background:'#f0f7ff',borderRadius:10,padding:12,fontSize:12,color:'#1e40af',marginBottom:16}}>El informe incluye: resumen ejecutivo, tareas gestionadas por copropiedad, estado y avance de cada una, y las actividades registradas por los delegados en el periodo (comentarios, fotos, avances).</div>
-<button onClick={generarInforme} disabled={generando} style={{width:'100%',background:generando?'#9ca3af':GD,color:'#fff',border:'none',borderRadius:10,padding:12,fontWeight:800,cursor:generando?'wait':'pointer'}}>{generando?'Generando PDF...':'📄 Generar y descargar PDF'}</button>
-</Modal>}
+<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:10,marginBottom:14}}><div><h2 style={{margin:0,fontSize:20,color:GD}}>Panel de Control</h2><p style={{margin:0,fontSize:13,color:'#4b5563'}}>{cops.length} copropiedades. Toca un indicador para filtrar.</p></div><button onClick={()=>setInf(true)} style={{background:GD,color:'#fff',border:'none',borderRadius:12,padding:'10px 16px',fontWeight:700,cursor:'pointer',display:'flex',gap:6,alignItems:'center'}}><Download size={15}/>Informe PDF</button></div>
+<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10,marginBottom:16}}>{chip('todos','Todos los edificios',filas.length,GD)}{chip('rojo','Con vencidos',cta('rojo'),'#dc2626')}{chip('ambar','Requieren atención',cta('ambar'),'#b45309')}{chip('verde','Al día',cta('verde'),'#047857')}{chip('gris','Sin información',cta('gris'),'#4b5563')}</div>
+<input style={{...inp,marginBottom:12}} aria-label="Buscar" placeholder="Buscar edificio o delegado" value={q} onChange={e=>setQ(e.target.value)}/>
+<div style={{display:'grid',gap:10,marginBottom:26}}>
+{ver.map(f=>(<button key={f.c.id} onClick={()=>onAbrir(f.c.id,f.v[0]?.modulo||f.a[0]?.modulo||'tareas')} style={{textAlign:'left',font:'inherit',background:'#fff',border:'1.5px solid #e5e7eb',borderRadius:12,padding:'13px 16px',cursor:'pointer',display:'flex',flexWrap:'wrap',gap:12,alignItems:'center'}}>
+<div style={{flex:'1 1 220px',minWidth:0}}><div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}><b style={{color:GD,fontSize:15}}>{f.c.nombre}</b><Bdg t={f.s.t} color={f.s.c}/></div>
+<div style={{fontSize:12,color:'#4b5563',marginTop:3}}>{f.del} · {f.dias===null?'Sin actividad registrada':f.dias<=0?'Actividad hoy':'Última actividad hace '+f.dias+(f.dias===1?' día':' días')}</div>
+{f.v[0]&&<div style={{fontSize:12,color:'#b91c1c',marginTop:3}}>{f.v[0].tipo}: {f.v[0].msg}{f.v.length>1?' y '+(f.v.length-1)+' más':''}</div>}</div>
+<div style={{display:'flex',gap:18,textAlign:'center'}}>{[[f.v.length,'Vencidos',f.v.length?'#dc2626':'#6b7280'],[f.act,'Tareas activas',GB],[f.val?Math.round(f.ok/f.val*100)+'%':'—','Cerradas','#047857']].map(([v,l,c])=><div key={l}><div style={{fontSize:17,fontWeight:800,color:c}}>{v}</div><div style={{fontSize:11,color:'#4b5563'}}>{l}</div></div>)}</div><ChevronRight size={16} color="#6b7280"/></button>))}
+{ver.length===0&&<div style={{textAlign:'center',padding:30,color:'#6b7280',background:'#fff',borderRadius:12}}>Ningún edificio coincide con el filtro</div>}</div>
+<h3 style={{fontSize:16,color:GD,marginBottom:8}}>Desempeño por delegado</h3>
+<div style={{background:'#fff',border:'1.5px solid #e5e7eb',borderRadius:12,overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:560}}><thead><tr>{['Delegado','Edificios','Tareas cerradas','Vencidos','Edificios sin datos','Última actividad'].map(h=><th key={h} style={th}>{h}</th>)}</tr></thead><tbody>{Object.entries(g).sort((a,b)=>b[1].v-a[1].v||b[1].gris-a[1].gris).map(([n,k])=><tr key={n}><td style={{...td,fontWeight:700,color:GD}}>{n}</td><td style={td}>{k.e}</td><td style={td}>{k.val?k.ok+' de '+k.val+' ('+Math.round(k.ok/k.val*100)+'%)':'—'}</td><td style={{...td,color:k.v?'#dc2626':'inherit',fontWeight:k.v?700:400}}>{k.v}</td><td style={td}>{k.gris}</td><td style={td}>{k.d===null?'Sin actividad':k.d<=0?'Hoy':'Hace '+k.d+(k.d===1?' día':' días')}</td></tr>)}</tbody></table></div>
+{inf&&<ModalInforme cops={cops} getDelegado={deleg} onClose={()=>setInf(false)}/>}
 </div>)
 }
 
@@ -351,22 +82,13 @@ return(<div style={{maxWidth:420}}>
 function PQRs({copropiedad}){
 const{data,loading,insert,update,remove,refetch}=useTable('pqrs',{copropiedad_id:copropiedad.id})
 const[show,setShow]=useState(false);const[edit,setEdit]=useState(null);const[det,setDet]=useState(null);const[subiendo,setSubiendo]=useState(false)
-const FD={numero:'',tipo:'Peticion',estado:'Recibida',nombre_solicitante:'',unidad:'',descripcion:'',fecha_recepcion:new Date().toISOString().slice(0,10),fecha_respuesta:'',fecha_cierre:'',responsable:'',respuesta:'',prioridad:'Media',canal:'Escrito',notas:'',evidencia:''}
+const FD={numero:'',tipo:'Peticion',estado:'Recibida',nombre_solicitante:'',unidad:'',descripcion:'',fecha_recepcion:isoLocal(),fecha_respuesta:'',fecha_cierre:'',responsable:'',respuesta:'',prioridad:'Media',canal:'Escrito',notas:'',evidencia:''}
 const[form,setForm]=useState(FD);const Fv=(k,v)=>setForm(p=>({...p,[k]:v}))
 const[toast,setToast]=useState(null);const showT=(m,t='success')=>{setToast({msg:m,type:t});setTimeout(()=>setToast(null),3000)}
-async function save(){if(!form.descripcion){showT('Descripcion requerida','error');return};const p={...form,copropiedad_id:copropiedad.id};if(edit){await update(edit.id,p);showT('PQR actualizada')}else{await insert(p);showT('PQR registrada')};setShow(false);setEdit(null);setForm(FD)}
-async function quitarEvidencia(){if(!edit?.evidencia)return;if(!window.confirm('Quitar la foto de este registro?'))return;const res=await update(edit.id,{evidencia:null});if(res?.error){showT('Error: '+res.error.message,'error');return};const path=decodeURIComponent((edit.evidencia.split('/geinser-fotos/')[1]||''));if(path)supabase.storage.from('geinser-fotos').remove([path]);setEdit(p=>({...p,evidencia:null}));showT('Foto eliminada');refetch()}
-async function subirArchivo(e,id,campo){const file=e.target.files[0];if(!file)return;setSubiendo(true)
-const path=tabla+'/'+id+'/'+campo+'_'+Date.now()+'.'+(file.name.split('.').pop()||'bin')
-const{error}=await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true})
-if(error){showT('Error subiendo archivo: '+error.message,'error');setSubiendo(false);return}
-const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path)
-const res=await update(id,{[campo]:u.publicUrl});setSubiendo(false)
-if(res?.error){showT('Error: '+res.error.message,'error');return}
-showT('Archivo guardado');refetch()}
-async function subirFoto(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true);const path=`pqrs/${id}/${Date.now()}.${file.name.split('.').pop()}`;await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true});const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path);await update(id,{evidencia:u.publicUrl});showT('Foto subida');setSubiendo(false);refetch()}
+async function save(){if(!form.descripcion){showT('Descripcion requerida','error');return};const p={...form,copropiedad_id:copropiedad.id};const res=edit?await update(edit.id,p):await insert(p);if(res.error){showT('No se guardó: '+res.error.message,'error');return}showT(edit?'PQR actualizada':'PQR registrada');setShow(false);setEdit(null);setForm(FD)}
+async function subirFoto(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true);const u=await subir(`pqrs/${id}`,file);const res=u.error?{error:{message:u.error}}:await update(id,{evidencia:u.url});setSubiendo(false);if(res.error){showT('No se guardó la foto: '+res.error.message,'error');return}showT('Foto guardada')}
 const cE={Recibida:'#3b82f6',EnGestion:'#d97706',Respondida:'#059669',Cerrada:'#6b7280',Escalada:'#dc2626'}
-const cP={Urgente:'#dc2626',Alta:'#d97706',Normal:'#3b82f6',Baja:'#6b7280'}
+const cP={Alta:'#dc2626',Media:'#d97706',Baja:'#059669'}
 if(loading)return<div style={{padding:40,textAlign:'center',color:'#9ca3af'}}>Cargando...</div>
 return(<div>
 <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:20}}><div style={{display:'flex',alignItems:'center',gap:10}}><h2 style={{margin:0,fontSize:20,fontWeight:900,color:GD}}>PQRs</h2><Bdg t={data.filter(p=>p.estado!=='Cerrada').length+' pendientes'} color="#dc2626"/></div><button onClick={()=>{setForm(FD);setEdit(null);setShow(true)}} style={{background:'#e53e3e',color:'#fff',border:'none',borderRadius:12,padding:'9px 18px',fontWeight:800,cursor:'pointer',display:'flex',alignItems:'center',gap:6}}><Plus size={14}/>Nueva</button></div>
@@ -390,9 +112,9 @@ return(<div>
 <F label="Unidad"><input style={inp} value={form.unidad} onChange={e=>Fv('unidad',e.target.value)}/></F>
 <F label="Canal"><select style={inp} value={form.canal} onChange={e=>Fv('canal',e.target.value)}><option>Escrito</option><option>Verbal</option><option>Email</option><option>WhatsApp</option><option>Buzon</option></select></F>
 <F label="Responsable"><input style={inp} value={form.responsable} onChange={e=>Fv('responsable',e.target.value)}/></F>
-<F label="Fecha recepcion"><input style={inp} type="date" value={form.fecha_recepcion} onChange={e=>Fv('fecha_recepcion',e.target.value)}/></F>
-<F label="Fecha respuesta"><input style={inp} type="date" value={form.fecha_respuesta} onChange={e=>Fv('fecha_respuesta',e.target.value)}/></F>
-<F label="Fecha cierre"><input style={inp} type="date" value={form.fecha_cierre} onChange={e=>Fv('fecha_cierre',e.target.value)}/></F>
+<F label="Fecha recepcion"><input style={inp} type="date" value={form.fecha_recepcion||''} onChange={e=>Fv('fecha_recepcion',e.target.value)}/></F>
+<F label="Fecha respuesta"><input style={inp} type="date" value={form.fecha_respuesta||''} onChange={e=>Fv('fecha_respuesta',e.target.value)}/></F>
+<F label="Fecha cierre"><input style={inp} type="date" value={form.fecha_cierre||''} onChange={e=>Fv('fecha_cierre',e.target.value)}/></F>
 <div/>
 <div style={{gridColumn:'1/-1'}}><F label="Descripcion" req><textarea style={{...inp,resize:'vertical',minHeight:65}} value={form.descripcion} onChange={e=>Fv('descripcion',e.target.value)}/></F></div>
 <div style={{gridColumn:'1/-1'}}><F label="Respuesta dada"><textarea style={{...inp,resize:'vertical',minHeight:55}} value={form.respuesta} onChange={e=>Fv('respuesta',e.target.value)}/></F></div>
@@ -411,11 +133,11 @@ function ServiciosPublicos({copropiedad}){
 const{data,loading,insert,update,remove,refetch}=useTable('servicios_publicos',{copropiedad_id:copropiedad.id})
 const[show,setShow]=useState(false);const[edit,setEdit]=useState(null);const[subiendo,setSubiendo]=useState(false)
 const uMap={Energia:'kWh',Agua:'m³',Gas:'m³',Internet:'Mbps',Aseo:'Ton',Telefono:'min'}
-const FD={servicio:'Energia',periodo:'',fecha_factura:new Date().toISOString().slice(0,10),fecha_vencimiento:'',valor:0,consumo:0,unidad_consumo:'kWh',lectura_anterior:0,lectura_actual:0,estado:'Pendiente',observaciones:'',evidencia:''}
+const FD={servicio:'Energia',periodo:'',fecha_factura:isoLocal(),fecha_vencimiento:'',valor:0,consumo:0,unidad_consumo:'kWh',lectura_anterior:0,lectura_actual:0,estado:'Pendiente',observaciones:'',evidencia:''}
 const[form,setForm]=useState(FD);const Fv=(k,v)=>setForm(p=>({...p,[k]:v}))
 const[toast,setToast]=useState(null);const showT=(m,t='success')=>{setToast({msg:m,type:t});setTimeout(()=>setToast(null),3000)}
-async function save(){if(!form.servicio){showT('Servicio requerido','error');return};const p={...form,copropiedad_id:copropiedad.id,valor:Number(form.valor)||0,consumo:Number(form.consumo)||0,lectura_anterior:Number(form.lectura_anterior)||0,lectura_actual:Number(form.lectura_actual)||0};if(edit){await update(edit.id,p);showT('Actualizado')}else{await insert(p);showT('Registrado')};setShow(false);setEdit(null);setForm(FD)}
-async function subirFoto(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true);const path=`servicios_publicos/${id}/${Date.now()}.${file.name.split('.').pop()}`;await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true});const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path);await update(id,{evidencia:u.publicUrl});showT('Foto subida');setSubiendo(false);refetch()}
+async function save(){if(!form.servicio){showT('Servicio requerido','error');return};const p={...form,copropiedad_id:copropiedad.id,valor:Number(form.valor)||0,consumo:Number(form.consumo)||0,lectura_anterior:Number(form.lectura_anterior)||0,lectura_actual:Number(form.lectura_actual)||0};const res=edit?await update(edit.id,p):await insert(p);if(res.error){showT('No se guardó: '+res.error.message,'error');return}showT(edit?'Actualizado':'Registrado');setShow(false);setEdit(null);setForm(FD)}
+async function subirFoto(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true);const u=await subir(`servicios_publicos/${id}`,file);const res=u.error?{error:{message:u.error}}:await update(id,{evidencia:u.url});setSubiendo(false);if(res.error){showT('No se guardó la foto: '+res.error.message,'error');return}showT('Foto guardada')}
 const cS={Energia:'#f59e0b',Agua:'#3b82f6',Gas:'#f97316',Internet:'#8b5cf6',Aseo:'#10b981',Telefono:'#ec4899'}
 const iS={Energia:'⚡',Agua:'💧',Gas:'🔥',Internet:'📡',Aseo:'♻️',Telefono:'📞'}
 const grupos={};data.forEach(d=>{if(!grupos[d.servicio])grupos[d.servicio]=[];grupos[d.servicio].push(d)})
@@ -440,8 +162,8 @@ return(<div>
 <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(180px,1fr))',gap:12}}>
 <F label="Servicio"><select style={inp} value={form.servicio} onChange={e=>{Fv('servicio',e.target.value);Fv('unidad_consumo',uMap[e.target.value]||'kWh')}}><option>Energia</option><option>Agua</option><option>Gas</option><option>Internet</option><option>Aseo</option><option>Telefono</option><option>Otro</option></select></F>
 <F label="Periodo"><input style={inp} value={form.periodo} onChange={e=>Fv('periodo',e.target.value)} placeholder="Ej: Enero 2025"/></F>
-<F label="Fecha factura"><input style={inp} type="date" value={form.fecha_factura} onChange={e=>Fv('fecha_factura',e.target.value)}/></F>
-<F label="Fecha vencimiento"><input style={inp} type="date" value={form.fecha_vencimiento} onChange={e=>Fv('fecha_vencimiento',e.target.value)}/></F>
+<F label="Fecha factura"><input style={inp} type="date" value={form.fecha_factura||''} onChange={e=>Fv('fecha_factura',e.target.value)}/></F>
+<F label="Fecha vencimiento"><input style={inp} type="date" value={form.fecha_vencimiento||''} onChange={e=>Fv('fecha_vencimiento',e.target.value)}/></F>
 <F label="Valor ($)"><input style={inp} type="number" value={form.valor} onChange={e=>Fv('valor',e.target.value)}/></F>
 <F label={"Consumo ("+form.unidad_consumo+")"}><input style={inp} type="number" value={form.consumo} onChange={e=>Fv('consumo',e.target.value)}/></F>
 <F label="Lectura anterior"><input style={inp} type="number" value={form.lectura_anterior} onChange={e=>Fv('lectura_anterior',e.target.value)}/></F>
@@ -459,13 +181,13 @@ const{data:obras,loading,insert,update,remove}=useTable('obras',{copropiedad_id:
 const[show,setShow]=useState(false);const[edit,setEdit]=useState(null);const[obraAct,setObraAct]=useState(null)
 const[reportes,setReportes]=useState([]);const[showR,setShowR]=useState(false);const[subiendo,setSubiendo]=useState(false)
 const FD={nombre:'',descripcion:'',contratista:'',valor_contrato:0,fecha_inicio:'',fecha_fin_estimada:'',estado:'En ejecucion',porcentaje_avance:0,interventor:'',evidencia:''}
-const FDR={fecha:new Date().toISOString().slice(0,10),tipo:'Avance',descripcion:'',porcentaje_avance:0,novedad:'',concepto_interventor:''}
+const FDR={fecha:isoLocal(),tipo:'Avance',descripcion:'',porcentaje_avance:0,novedad:'',concepto_interventor:''}
 const[form,setForm]=useState(FD);const[formR,setFormR]=useState(FDR)
 const[toast,setToast]=useState(null);const showT=(m,t='success')=>{setToast({msg:m,type:t});setTimeout(()=>setToast(null),3000)}
 async function loadR(o){setObraAct(o);const{data:d}=await supabase.from('obra_reportes').select('*').eq('obra_id',o.id).order('fecha',{ascending:false});setReportes(d||[])}
-async function save(){if(!form.nombre){showT('Nombre requerido','error');return};const p={...form,copropiedad_id:copropiedad.id,valor_contrato:Number(form.valor_contrato)||0,porcentaje_avance:Number(form.porcentaje_avance)||0};if(edit){await update(edit.id,p);showT('Actualizada')}else{await insert(p);showT('Obra creada')};setShow(false);setEdit(null);setForm(FD)}
-async function saveR(){if(!formR.descripcion){showT('Descripcion requerida','error');return};const{error}=await supabase.from('obra_reportes').insert({...formR,obra_id:obraAct.id,porcentaje_avance:Number(formR.porcentaje_avance)||0});if(!error){showT('Reporte registrado');await loadR(obraAct);if(formR.porcentaje_avance)await update(obraAct.id,{porcentaje_avance:Number(formR.porcentaje_avance)});setShowR(false);setFormR(FDR)}else showT('Error: '+error.message,'error')}
-async function subirEv(e,rid){const file=e.target.files[0];if(!file)return;setSubiendo(true);const path=`obras/${rid}/${Date.now()}.${file.name.split('.').pop()}`;await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true});const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path);await supabase.from('obra_reportes').update({evidencia:u.publicUrl}).eq('id',rid);await loadR(obraAct);setSubiendo(false);showT('Foto subida')}
+async function save(){if(!form.nombre){showT('Nombre requerido','error');return};const p={...form,copropiedad_id:copropiedad.id,valor_contrato:Number(form.valor_contrato)||0,porcentaje_avance:Number(form.porcentaje_avance)||0};const res=edit?await update(edit.id,p):await insert(p);if(res.error){showT('No se guardó: '+res.error.message,'error');return}showT(edit?'Actualizada':'Obra creada');setShow(false);setEdit(null);setForm(FD)}
+async function saveR(){if(!formR.descripcion){showT('Descripcion requerida','error');return};const{error}=await supabase.from('obra_reportes').insert({...formR,obra_id:obraAct.id,porcentaje_avance:Number(formR.porcentaje_avance)||0});if(!error){showT('Reporte registrado');await loadR(obraAct);if(formR.porcentaje_avance){const o2=await update(obraAct.id,{porcentaje_avance:Number(formR.porcentaje_avance)});if(o2.data)setObraAct(o2.data)}setShowR(false);setFormR(FDR)}else showT('Error: '+error.message,'error')}
+async function subirEv(e,rid){const file=e.target.files[0];if(!file)return;setSubiendo(true);const u=await subir('obras/'+rid,file);const r2=u.error?{error:{message:u.error}}:await supabase.from('obra_reportes').update({evidencia:u.url}).eq('id',rid);setSubiendo(false);if(r2.error){showT('No se guardó la foto: '+r2.error.message,'error');return}await loadR(obraAct);showT('Foto guardada')}
 const cEst={'En ejecucion':'#3b82f6',Suspendida:'#d97706',Finalizada:'#059669',Cancelada:'#dc2626','En licitacion':'#8b5cf6'}
 if(loading)return<div style={{padding:40,textAlign:'center',color:'#9ca3af'}}>Cargando...</div>
 return(<div>
@@ -503,7 +225,7 @@ return(<div>
 </div>):(<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(min(280px,100%),1fr))',gap:16}}>
 {obras.length===0&&<div style={{gridColumn:'1/-1',textAlign:'center',padding:48,color:'#9ca3af',background:'#fff',borderRadius:16,border:'1.5px solid #e5e7eb'}}><HardDrive size={40} color="#e5e7eb" style={{margin:'0 auto 12px',display:'block'}}/><p>Sin obras</p></div>}
 {obras.map(o=>(<div key={o.id} style={{background:'#fff',border:'1.5px solid #e5e7eb',borderRadius:16,padding:18,cursor:'pointer'}} onClick={()=>loadR(o)}>
-<div style={{display:'flex',justifyContent:'space-between',marginBottom:10}}><div style={{background:'#fff7ed',borderRadius:9,padding:7}}><HardDrive size={18} color="#f97316"/></div><div style={{display:'flex',gap:5}}><Bdg t={o.estado} color={cEst[o.estado]||'#3b82f6'}/><button onClick={e=>{e.stopPropagation();setForm({...FD,...o,valor_contrato:String(o.valor_contrato),porcentaje_avance:String(o.porcentaje_avance)});setEdit(o);setShow(true)}} style={{background:'#f3f4f6',border:'none',borderRadius:6,padding:'3px 6px',cursor:'pointer'}}><Edit2 size={11}/></button></div></div>
+<div style={{display:'flex',justifyContent:'space-between',marginBottom:10}}><div style={{background:'#fff7ed',borderRadius:9,padding:7}}><HardDrive size={18} color="#f97316"/></div><div style={{display:'flex',gap:5}}><Bdg t={o.estado} color={cEst[o.estado]||'#3b82f6'}/><button onClick={e=>{e.stopPropagation();setForm({...FD,...o,valor_contrato:String(o.valor_contrato),porcentaje_avance:String(o.porcentaje_avance)});setEdit(o);setShow(true)}} aria-label="Editar" style={{background:'#f3f4f6',border:'none',borderRadius:6,padding:'3px 6px',cursor:'pointer'}}><Edit2 size={11}/></button><button aria-label="Eliminar" onClick={async e=>{e.stopPropagation();if(window.confirm('Eliminar la obra '+o.nombre+' y sus reportes?')){const x=await remove(o.id);if(x.error)showT('No se eliminó: '+x.error.message,'error')}}} style={{background:'#fef2f2',border:'none',borderRadius:6,padding:'3px 6px',cursor:'pointer',color:'#dc2626'}}><Trash2 size={11}/></button></div></div>
 <div style={{fontWeight:900,fontSize:15,color:GD,marginBottom:3}}>{o.nombre}</div>
 <div style={{fontSize:12,color:'#6b7280',marginBottom:8}}>{o.contratista||'Sin contratista'}</div>
 <div style={{marginBottom:6}}><div style={{display:'flex',justifyContent:'space-between',marginBottom:3}}><span style={{fontSize:11,color:'#6b7280'}}>Avance</span><span style={{fontSize:12,fontWeight:800,color:'#f97316'}}>{o.porcentaje_avance||0}%</span></div><div style={{background:'#e5e7eb',borderRadius:99,height:7}}><div style={{background:'#f97316',borderRadius:99,height:7,width:(o.porcentaje_avance||0)+'%'}}/></div></div>
@@ -517,8 +239,8 @@ return(<div>
 <F label="Interventor"><input style={inp} value={form.interventor} onChange={e=>setForm(p=>({...p,interventor:e.target.value}))}/></F>
 <F label="Valor ($)"><input style={inp} type="number" value={form.valor_contrato} onChange={e=>setForm(p=>({...p,valor_contrato:e.target.value}))}/></F>
 <F label="Estado"><select style={inp} value={form.estado} onChange={e=>setForm(p=>({...p,estado:e.target.value}))}><option>En ejecucion</option><option>Suspendida</option><option>Finalizada</option><option>Cancelada</option><option>En licitacion</option></select></F>
-<F label="Fecha inicio"><input style={inp} type="date" value={form.fecha_inicio} onChange={e=>setForm(p=>({...p,fecha_inicio:e.target.value}))}/></F>
-<F label="Fecha fin est."><input style={inp} type="date" value={form.fecha_fin_estimada} onChange={e=>setForm(p=>({...p,fecha_fin_estimada:e.target.value}))}/></F>
+<F label="Fecha inicio"><input style={inp} type="date" value={form.fecha_inicio||''} onChange={e=>setForm(p=>({...p,fecha_inicio:e.target.value}))}/></F>
+<F label="Fecha fin est."><input style={inp} type="date" value={form.fecha_fin_estimada||''} onChange={e=>setForm(p=>({...p,fecha_fin_estimada:e.target.value}))}/></F>
 <F label="Avance (%)"><input style={inp} type="number" min="0" max="100" value={form.porcentaje_avance} onChange={e=>setForm(p=>({...p,porcentaje_avance:e.target.value}))}/></F><div/>
 <div style={{gridColumn:'1/-1'}}><F label="Descripcion"><textarea style={{...inp,resize:'vertical',minHeight:55}} value={form.descripcion} onChange={e=>setForm(p=>({...p,descripcion:e.target.value}))}/></F></div>
 </div>
@@ -530,11 +252,11 @@ return(<div>
 function Cotizaciones({copropiedad}){
 const{data,loading,insert,update,remove,refetch}=useTable('cotizaciones',{copropiedad_id:copropiedad.id})
 const[show,setShow]=useState(false);const[edit,setEdit]=useState(null);const[subiendo,setSubiendo]=useState(false)
-const FD={numero:'',descripcion:'',solicitante:'',tipo:'Reparacion',estado:'Solicitada',proveedor:'',valor:0,fecha_solicitud:new Date().toISOString().slice(0,10),fecha_recepcion:'',fecha_vencimiento:'',aprobada:false,observaciones:'',evidencia:''}
+const FD={numero:'',descripcion:'',solicitante:'',tipo:'Reparacion',estado:'Solicitada',proveedor:'',valor:0,fecha_solicitud:isoLocal(),fecha_recepcion:'',fecha_vencimiento:'',aprobada:false,observaciones:'',evidencia:''}
 const[form,setForm]=useState(FD);const Fv=(k,v)=>setForm(p=>({...p,[k]:v}))
 const[toast,setToast]=useState(null);const showT=(m,t='success')=>{setToast({msg:m,type:t});setTimeout(()=>setToast(null),3000)}
-async function save(){if(!form.descripcion){showT('Descripcion requerida','error');return};const p={...form,copropiedad_id:copropiedad.id,valor:Number(form.valor)||0};if(edit){await update(edit.id,p);showT('Actualizada')}else{await insert(p);showT('Registrada')};setShow(false);setEdit(null);setForm(FD)}
-async function subirFoto(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true);const path=`cotizaciones/${id}/${Date.now()}.${file.name.split('.').pop()}`;await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true});const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path);await update(id,{evidencia:u.publicUrl});showT('Foto subida');setSubiendo(false);refetch()}
+async function save(){if(!form.descripcion){showT('Descripcion requerida','error');return};const p={...form,copropiedad_id:copropiedad.id,valor:Number(form.valor)||0};const res=edit?await update(edit.id,p):await insert(p);if(res.error){showT('No se guardó: '+res.error.message,'error');return}showT(edit?'Actualizada':'Registrada');setShow(false);setEdit(null);setForm(FD)}
+async function subirFoto(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true);const u=await subir(`cotizaciones/${id}`,file);const res=u.error?{error:{message:u.error}}:await update(id,{evidencia:u.url});setSubiendo(false);if(res.error){showT('No se guardó la foto: '+res.error.message,'error');return}showT('Foto guardada')}
 const cEst={Solicitada:'#3b82f6',Recibida:'#8b5cf6',EnEvaluacion:'#d97706',Aprobada:'#059669',Rechazada:'#dc2626',Vencida:'#6b7280'}
 if(loading)return<div style={{padding:40,textAlign:'center',color:'#9ca3af'}}>Cargando...</div>
 return(<div>
@@ -564,9 +286,9 @@ return(<div>
 <F label="Solicitante"><input style={inp} value={form.solicitante} onChange={e=>Fv('solicitante',e.target.value)}/></F>
 <F label="Proveedor"><input style={inp} value={form.proveedor} onChange={e=>Fv('proveedor',e.target.value)}/></F>
 <F label="Valor ($)"><input style={inp} type="number" value={form.valor} onChange={e=>Fv('valor',e.target.value)}/></F>
-<F label="Fecha solicitud"><input style={inp} type="date" value={form.fecha_solicitud} onChange={e=>Fv('fecha_solicitud',e.target.value)}/></F>
-<F label="Fecha recepcion"><input style={inp} type="date" value={form.fecha_recepcion} onChange={e=>Fv('fecha_recepcion',e.target.value)}/></F>
-<F label="Fecha vencimiento"><input style={inp} type="date" value={form.fecha_vencimiento} onChange={e=>Fv('fecha_vencimiento',e.target.value)}/></F>
+<F label="Fecha solicitud"><input style={inp} type="date" value={form.fecha_solicitud||''} onChange={e=>Fv('fecha_solicitud',e.target.value)}/></F>
+<F label="Fecha recepcion"><input style={inp} type="date" value={form.fecha_recepcion||''} onChange={e=>Fv('fecha_recepcion',e.target.value)}/></F>
+<F label="Fecha vencimiento"><input style={inp} type="date" value={form.fecha_vencimiento||''} onChange={e=>Fv('fecha_vencimiento',e.target.value)}/></F>
 <F label="Aprobada"><div style={{display:'flex',alignItems:'center',gap:8,paddingTop:6}}><input type="checkbox" checked={!!form.aprobada} onChange={e=>Fv('aprobada',e.target.checked)} style={{width:16,height:16}}/><span style={{fontSize:13}}>Si, fue aprobada</span></div></F>
 <div style={{gridColumn:'1/-1'}}><F label="Descripcion" req><textarea style={{...inp,resize:'vertical',minHeight:60}} value={form.descripcion} onChange={e=>Fv('descripcion',e.target.value)}/></F></div>
 <div style={{gridColumn:'1/-1'}}><F label="Observaciones"><textarea style={{...inp,resize:'vertical',minHeight:45}} value={form.observaciones} onChange={e=>Fv('observaciones',e.target.value)}/></F></div>
@@ -582,21 +304,14 @@ const[show,setShow]=useState(false);const[edit,setEdit]=useState(null);const[for
 const Fv=(k,v)=>setForm(p=>({...p,[k]:v}))
 const[toast,setToast]=useState(null);const showT=(m,t='success')=>{setToast({msg:m,type:t});setTimeout(()=>setToast(null),3000)}
 async function save(){const payload={...form,copropiedad_id:copropiedad.id};Object.keys(payload).forEach(k=>{if(['valor','monto_deuda','monto_recuperado','costo','progreso','valor_asegurado','costo_prima','dias_preaviso'].includes(k)&&payload[k]!=='')payload[k]=Number(payload[k]);if(k.includes('fecha')&&payload[k]==='')payload[k]=null});const res=edit?await update(edit.id,payload):await insert(payload);if(res?.error){showT('Error al guardar: '+res.error.message,'error');return}showT(edit?'Actualizado':'Registrado');setShow(false);setEdit(null);setForm(FD)}
-async function subirArchivo(e,id,campo){const file=e.target.files[0];if(!file)return;setSubiendo(true)
-const path=tabla+'/'+id+'/'+campo+'_'+Date.now()+'.'+(file.name.split('.').pop()||'bin')
-const{error}=await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true})
-if(error){showT('Error subiendo archivo: '+error.message,'error');setSubiendo(false);return}
-const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path)
-const res=await update(id,{[campo]:u.publicUrl});setSubiendo(false)
-if(res?.error){showT('Error: '+res.error.message,'error');return}
-showT('Archivo guardado');refetch()}
+async function subirArchivo(e,id,campo){const file=e.target.files[0];if(!file)return;setSubiendo(true);const u=await subir(tabla+'/'+id,file);const res=u.error?{error:{message:u.error}}:await update(id,{[campo]:u.url});setSubiendo(false);if(res.error){showT('No se guardó el archivo: '+res.error.message,'error');return}showT('Archivo guardado')}
 async function quitarEvidencia(){if(!edit?.evidencia)return;if(!window.confirm('Quitar la foto de este registro?'))return
 const res=await update(edit.id,{evidencia:null})
 if(res?.error){showT('Error: '+res.error.message,'error');return}
 const path=decodeURIComponent((edit.evidencia.split('/geinser-fotos/')[1]||''))
 if(path)supabase.storage.from('geinser-fotos').remove([path])
 setEdit(p=>({...p,evidencia:null}));showT('Foto eliminada');refetch()}
-async function subirFoto(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true);const path=`${tabla}/${id}/${Date.now()}.${file.name.split('.').pop()||'jpg'}`;const{error}=await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true});if(error){showT('Error subiendo foto: '+error.message,'error');setSubiendo(false);return};const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path);const res=await update(id,{evidencia:u.publicUrl});setSubiendo(false);if(res?.error){showT('Error guardando foto: '+res.error.message,'error');return}showT('Foto subida');refetch()}
+async function subirFoto(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true);const u=await subir(tabla+'/'+id,file);const res=u.error?{error:{message:u.error}}:await update(id,{evidencia:u.url});setSubiendo(false);if(res.error){showT('No se guardó la foto: '+res.error.message,'error');return}showT('Foto guardada')}
 if(loading)return<div style={{padding:40,textAlign:'center',color:'#9ca3af'}}>Cargando...</div>
 return(<div><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:20}}><h2 style={{margin:0,fontSize:20,fontWeight:900,color:GD}}>{titulo}</h2><button onClick={()=>{setForm(FD);setEdit(null);setShow(true)}} style={{background:color,color:'#fff',border:'none',borderRadius:12,padding:'9px 18px',fontWeight:800,cursor:'pointer',display:'flex',alignItems:'center',gap:6}}><Plus size={14}/>Nuevo</button></div>
 <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(min(280px,100%),1fr))',gap:14}}>{data.length===0&&<div style={{gridColumn:'1/-1',textAlign:'center',padding:40,color:'#9ca3af'}}><p>Sin registros</p></div>}{data.map(item=>renderCard(item,()=>{setForm(Object.fromEntries(Object.keys(FD).map(k=>[k,item[k]??FD[k]])));setEdit(item);setShow(true)},()=>{if(window.confirm('Eliminar?'))remove(item.id)},subirFoto,subiendo,subirArchivo))}</div>
@@ -615,9 +330,7 @@ const[form,setForm]=useState(FD);const Fv=(k,v)=>setForm(p=>({...p,[k]:v}))
 const[toast,setToast]=useState(null);const showT=(m,tp='success')=>{setToast({msg:m,type:tp});setTimeout(()=>setToast(null),4000)}
 const[subiendo,setSubiendo]=useState(false);const[comentNuevo,setComentNuevo]=useState('');const[avRapido,setAvRapido]=useState(null)
 const[filtro,setFiltro]=useState('activas')
-const[showInfT,setShowInfT]=useState(false);const[tipoInfT,setTipoInfT]=useState('mes')
-const hoyDT=new Date();const[mesInfT,setMesInfT]=useState(hoyDT.getMonth());const[anioInfT,setAnioInfT]=useState(hoyDT.getFullYear());const[generandoT,setGenerandoT]=useState(false)
-async function generarInfCop(){setGenerandoT(true);try{await genInformePDF({copropiedades:[copropiedad],tareas:data,getDelegado:()=>perfil?.rol==='delegado'?perfil?.nombre:null,tipoInf:tipoInfT,mesInf:mesInfT,anioInf:anioInfT});setShowInfT(false)}catch(err){showT('Error PDF: '+err.message,'error')}setGenerandoT(false)}
+const[showInfT,setShowInfT]=useState(false)
 const hoy=new Date();hoy.setHours(0,0,0,0)
 const esVencida=t=>t.fecha_limite&&new Date(t.fecha_limite+'T00:00:00')<hoy&&t.estado!=='Completada'&&t.estado!=='Cancelada'
 const stats={
@@ -638,9 +351,12 @@ function armarHist(base,tipo,nota){return[...(Array.isArray(base)?base:[]),{fech
 async function save(){
   if(!form.titulo){showT('El titulo es requerido','error');return}
   const payload={...form,copropiedad_id:copropiedad.id,progreso:Number(form.progreso)||0,costo:Number(form.costo)||0,alerta_inactividad_dias:Number(form.alerta_inactividad_dias)||0,fecha_limite:form.fecha_limite||null,fecha_alerta:form.fecha_alerta||null}
+  if(payload.progreso>=100&&payload.estado!=='Cancelada')payload.estado='Completada'
+  if(payload.estado==='Completada')payload.progreso=100
+  const cerro=payload.estado==='Completada'&&edit?.estado!=='Completada'
   const res=edit
-    ?await update(edit.id,{...payload,historial:armarHist(edit.historial,'edicion','Tarea editada')})
-    :await insert({...payload,historial:armarHist([],'creacion','Tarea creada')})
+    ?await update(edit.id,{...payload,historial:armarHist(edit.historial,cerro?'completada':'edicion',cerro?'Marcada como completada':'Tarea editada')})
+    :await insert({...payload,historial:cerro?armarHist(armarHist([],'creacion','Tarea creada'),'completada','Marcada como completada'):armarHist([],'creacion','Tarea creada')})
   if(res.error){showT('Error: '+res.error.message,'error');return}
   showT(edit?'Tarea actualizada':'Tarea registrada');setShow(false);setEdit(null);setForm(FD)
 }
@@ -652,10 +368,12 @@ async function completar(t){
 }
 async function setAvance(t,pct){
   pct=Math.max(0,Math.min(100,Number(pct)||0))
-  const hist=armarHist(t.historial,'avance','Avance: '+pct+'%')
-  const res=await update(t.id,{progreso:pct,historial:hist,estado:pct>=100?'Completada':(t.estado==='Pendiente'?'En progreso':t.estado)})
+  if(pct>=100){await completar(t);setAvRapido(null);return}
+  if(pct===Number(t.progreso||0)){setAvRapido(null);return}
+  const hist=armarHist(t.historial,'avance','Avance: '+pct+'%');const est=t.estado==='Pendiente'&&pct>0?'En progreso':t.estado
+  const res=await update(t.id,{progreso:pct,historial:hist,estado:est})
   if(res.error){showT('Error: '+res.error.message,'error');return}
-  showT('Avance actualizado');if(det?.id===t.id)setDet(d=>({...d,progreso:pct,historial:hist}));setAvRapido(null)
+  showT('Avance actualizado');if(det?.id===t.id)setDet(d=>({...d,progreso:pct,historial:hist,estado:est}));setAvRapido(null)
 }
 async function addComentario(t){
   if(!comentNuevo.trim())return
@@ -667,7 +385,7 @@ async function addComentario(t){
 async function delFoto(t,url){
 if(!window.confirm('Eliminar esta foto?'))return
 const fa=(Array.isArray(t.fotos)?t.fotos:[]).filter(f=>f!==url)
-const hist=armarHist(t.historial,'foto','Foto eliminada')
+const hist=armarHist(t.historial,'edicion','Foto eliminada')
 const res=await update(t.id,{fotos:fa,historial:hist})
 if(res.error){showT('Error: '+res.error.message,'error');return}
 const path=decodeURIComponent((url.split('/geinser-fotos/')[1]||''))
@@ -676,11 +394,9 @@ showT('Foto eliminada');if(det?.id===t.id)setDet(d=>({...d,fotos:fa,historial:hi
 }
 async function addFoto(e,t){
   const file=e.target.files[0];if(!file)return;setSubiendo(true)
-  const path='tareas/'+t.id+'/'+Date.now()+'.'+(file.name.split('.').pop()||'jpg')
-  const{error:eUp}=await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true})
-  if(eUp){showT('Error subiendo foto: '+eUp.message,'error');setSubiendo(false);return}
-  const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path)
-  const fa=[...(Array.isArray(t.fotos)?t.fotos:[]),u.publicUrl]
+  const u=await subir('tareas/'+t.id,file)
+  if(u.error){showT('No se subió la foto: '+u.error,'error');setSubiendo(false);return}
+  const fa=[...(Array.isArray(t.fotos)?t.fotos:[]),u.url]
   const hist=armarHist(t.historial,'foto','Foto de evidencia agregada')
   const res=await update(t.id,{fotos:fa,historial:hist})
   setSubiendo(false)
@@ -728,13 +444,14 @@ return(<div>
 <div style={{display:'flex',gap:6,marginBottom:14,flexWrap:'wrap'}}><Bdg t={det.prioridad} color={cP[det.prioridad]||'#888'}/><Bdg t={det.estado} color={cE[det.estado]||'#888'}/>{det.responsable&&<Bdg t={det.responsable} color="#6b7280"/>}{det.fecha_alerta&&<Bdg t={'Alerta: '+fmt(det.fecha_alerta)} color="#d97706"/>}{Number(det.costo)>0&&<Bdg t={'Costo: $'+Number(det.costo).toLocaleString('es-CO')} color="#0d2d4a"/>}</div>
 {det.descripcion&&<div style={{background:'#f9fafb',borderRadius:10,padding:12,marginBottom:12,fontSize:13,color:GD}}>{det.descripcion}</div>}
 <div style={{marginBottom:14}}><div style={{display:'flex',justifyContent:'space-between',marginBottom:4}}><span style={{fontSize:13,fontWeight:700,color:GD}}>Avance</span><span style={{fontWeight:900,color:GB,fontSize:14}}>{det.progreso||0}%</span></div><div style={{background:'#e5e7eb',borderRadius:99,height:8,marginBottom:8}}><div style={{background:det.estado==='Completada'?'#059669':GB,borderRadius:99,height:8,width:(det.progreso||0)+'%',transition:'width .3s'}}/></div>
-{det.estado!=='Completada'&&(avRapido===det.id?<div style={{display:'flex',gap:5,alignItems:'center',flexWrap:'wrap'}}>{[25,50,75,100].map(p=><button key={p} onClick={()=>setAvance(det,p)} style={{flex:1,minWidth:48,background:GB,color:'#fff',border:'none',borderRadius:7,padding:6,cursor:'pointer',fontSize:12,fontWeight:700}}>{p}%</button>)}<input type="number" min="0" max="100" defaultValue={det.progreso||0} onBlur={e=>setAvance(det,e.target.value)} style={{...inp,width:60,textAlign:'center'}}/><button onClick={()=>setAvRapido(null)} style={{background:'#f3f4f6',border:'none',borderRadius:7,padding:'5px 8px',cursor:'pointer'}}>x</button></div>:<button onClick={()=>setAvRapido(det.id)} style={{width:'100%',background:'#f0f7ff',border:'1.5px solid #bfdbfe',borderRadius:8,padding:7,cursor:'pointer',color:GB,fontWeight:700,fontSize:12}}>Actualizar avance</button>)}</div>
+{det.estado!=='Completada'&&(avRapido===det.id?<div style={{display:'flex',gap:5,alignItems:'center',flexWrap:'wrap'}}>{[25,50,75].map(p=><button key={p} onClick={()=>setAvance(det,p)} style={{flex:1,minWidth:48,background:GB,color:'#fff',border:'none',borderRadius:7,padding:6,cursor:'pointer',fontSize:12,fontWeight:700}}>{p}%</button>)}<input type="number" min="0" max="100" aria-label="Otro porcentaje" defaultValue={det.progreso||0} onKeyDown={e=>{if(e.key==='Enter')setAvance(det,e.target.value)}} style={{...inp,width:64,textAlign:'center'}}/><button onClick={e=>setAvance(det,e.currentTarget.previousSibling.value)} style={{background:GD,color:'#fff',border:'none',borderRadius:7,padding:'6px 10px',cursor:'pointer',fontSize:12,fontWeight:700}}>Guardar</button><button onClick={()=>setAvRapido(null)} style={{background:'#f3f4f6',border:'none',borderRadius:7,padding:'5px 8px',cursor:'pointer'}}>x</button></div>:<button onClick={()=>setAvRapido(det.id)} style={{width:'100%',background:'#f0f7ff',border:'1.5px solid #bfdbfe',borderRadius:8,padding:7,cursor:'pointer',color:GB,fontWeight:700,fontSize:12}}>Actualizar avance</button>)}</div>
 {det.observaciones&&<div style={{marginBottom:12}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:4}}>OBSERVACIONES</div><div style={{background:'#fffbeb',borderRadius:8,padding:10,fontSize:13}}>{det.observaciones}</div></div>}
 {Array.isArray(det.fotos)&&det.fotos.length>0&&<div style={{marginBottom:14}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:6}}>FOTOS ({det.fotos.length})</div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(80px,1fr))',gap:5}}>{det.fotos.map((f,i)=><div key={i} style={{position:'relative'}}><a href={f} target="_blank" rel="noreferrer"><img src={f} alt="" style={{width:'100%',height:65,objectFit:'cover',borderRadius:7,display:'block'}}/></a><button onClick={()=>delFoto(det,f)} style={{position:'absolute',top:2,right:2,background:'rgba(220,38,38,0.9)',color:'#fff',border:'none',borderRadius:'50%',width:18,height:18,fontSize:11,lineHeight:'16px',cursor:'pointer',padding:0}}>×</button></div>)}</div></div>}
 <div style={{marginBottom:14}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:6}}>COMENTARIO / NOVEDAD</div><textarea value={comentNuevo} onChange={e=>setComentNuevo(e.target.value)} style={{...inp,resize:'vertical',minHeight:55,marginBottom:5}} placeholder="Escribe una novedad, comentario o avance..."/><div style={{display:'flex',gap:8}}><button onClick={()=>addComentario(det)} disabled={!comentNuevo.trim()} style={{flex:1,background:comentNuevo.trim()?GB:'#9ca3af',color:'#fff',border:'none',borderRadius:8,padding:'7px 0',cursor:comentNuevo.trim()?'pointer':'not-allowed',fontWeight:700,fontSize:13}}>Guardar comentario</button><label style={{display:'flex',alignItems:'center',gap:5,background:'#e8f4fd',borderRadius:8,padding:'7px 12px',cursor:'pointer',color:GB,fontWeight:700,fontSize:13}}><Camera size={13}/>Foto<input type="file" accept="image/*" style={{display:'none'}} onChange={e=>addFoto(e,det)} disabled={subiendo}/></label></div>{subiendo&&<div style={{marginTop:6,fontSize:12,color:GB}}>Subiendo foto...</div>}</div>
 {Array.isArray(det.historial)&&det.historial.length>0&&<div style={{marginBottom:14}}><div style={{fontSize:11,fontWeight:700,color:'#6b7280',marginBottom:6}}>HISTORIAL DE GESTION</div><div style={{maxHeight:180,overflowY:'auto',display:'flex',flexDirection:'column',gap:4}}>{[...det.historial].reverse().map((h,i)=><div key={i} style={{display:'flex',gap:7,padding:'5px 9px',background:'#f9fafb',borderRadius:7,fontSize:12}}><span>{ic[h.tipo]||'📌'}</span><div><div style={{color:GD,fontWeight:600}}>{h.nota}</div><div style={{color:'#9ca3af',fontSize:10}}>{h.usuario} · {new Date(h.fecha).toLocaleDateString('es-CO',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div></div></div>)}</div></div>}
 <div style={{display:'flex',gap:8,paddingTop:12,borderTop:'1px solid #e5e7eb'}}>{det.estado!=='Completada'&&<button onClick={()=>completar(det)} style={{flex:1,background:'#059669',color:'#fff',border:'none',borderRadius:8,padding:10,cursor:'pointer',fontWeight:800}}>Marcar completada</button>}<button onClick={()=>{setDet(null);setForm(Object.fromEntries(Object.keys(FD).map(k=>[k,det[k]??FD[k]])));setEdit(det);setShow(true)}} style={{flex:1,background:'#f3f4f6',border:'none',borderRadius:8,padding:10,cursor:'pointer',fontWeight:700}}>Editar</button></div>
 </Modal>}
+{showInfT&&<ModalInforme cops={[copropiedad]} fijo={copropiedad} getDelegado={()=>copropiedad._delegado} onClose={()=>setShowInfT(false)}/>}
 {show&&<Modal title={edit?'Editar tarea':'Nueva tarea'} onClose={()=>{setShow(false);setEdit(null);setForm(FD)}}>
 <F label="Titulo" req><input style={inp} value={form.titulo} onChange={e=>Fv('titulo',e.target.value)} placeholder="Titulo de la tarea"/></F>
 <F label="Descripcion"><textarea style={{...inp,resize:'vertical',minHeight:65}} value={form.descripcion} onChange={e=>Fv('descripcion',e.target.value)} placeholder="Detalle de lo que se debe hacer..."/></F>
@@ -762,7 +479,6 @@ const[show,setShow]=useState(false);const[edit,setEdit]=useState(null)
 const[form,setForm]=useState(FD);const Fv=(k,v)=>setForm(p=>({...p,[k]:v}))
 const[toast,setToast]=useState(null);const showT=(m,tp='success')=>{setToast({msg:m,type:tp});setTimeout(()=>setToast(null),3500)}
 const[subiendo,setSubiendo]=useState(false)
-function sumarMeses(fechaStr,meses){const d=new Date(fechaStr+'T00:00:00');d.setMonth(d.getMonth()+meses);return d.toISOString().slice(0,10)}
 function calcProxima(ultima,periodicidad){const m=PERIODOS[periodicidad];if(!ultima||!m)return '';return sumarMeses(ultima,m)}
 async function save(){
 if(!form.area){showT('El area/sistema es requerido','error');return}
@@ -770,34 +486,32 @@ const p={...form,copropiedad_id:copropiedad.id,costo:Number(form.costo)||0,ultim
 const res=edit?await update(edit.id,p):await insert(p)
 if(res?.error){showT('Error: '+res.error.message,'error');return}
 showT(edit?'Actualizado':'Mantenimiento registrado');setShow(false);setEdit(null);setForm(FD)}
-async function marcarEjecutado(m){
-const hoy=new Date().toISOString().slice(0,10)
-const proxima=calcProxima(hoy,m.periodicidad)
-const res=await update(m.id,{ultima_fecha:hoy,proxima_fecha:proxima||null,estado:m.periodicidad==='Unico'?'Ejecutado':'Programado'})
-if(res?.error){showT('Error: '+res.error.message,'error');return}
-showT('Ejecutado hoy'+(proxima?'. Proximo: '+fmt(proxima):''))}
+const[ejec,setEjec]=useState(null)
+async function marcarEjecutado(){const m=ejec.m,f=ejec.fecha;if(!f||f>isoLocal()){showT('La fecha de ejecución no puede ser futura','error');return}
+const reciente=!m.ultima_fecha||f>=m.ultima_fecha,proxima=calcProxima(f,m.periodicidad),costo=Number(ejec.costo)||0
+const base=reciente?{ultima_fecha:f,proxima_fecha:proxima||null,costo,estado:m.periodicidad==='Unico'?'Ejecutado':'Programado'}:{}
+const prev=Array.isArray(m.historial)?m.historial:[],ini=!prev.length&&m.ultima_fecha&&m.ultima_fecha!==f?[{fecha:m.ultima_fecha,costo:Number(m.costo)||0,nota:''}]:[]
+const res=await update(m.id,{...base,historial:[...ini,...prev,{fecha:f,costo,nota:ejec.nota.trim(),usuario:perfil?.nombre||''}]})
+if(res.error){showT('No se guardó: '+res.error.message,'error');return}
+setEjec(null);showT('Ejecución registrada'+(reciente&&proxima?'. Próximo: '+fmt(proxima):''))}
 async function subF(e,id){const file=e.target.files[0];if(!file)return;setSubiendo(true)
-const path='mantenimientos/'+id+'/'+Date.now()+'.'+(file.name.split('.').pop()||'jpg')
-const{error}=await supabase.storage.from('geinser-fotos').upload(path,file,{upsert:true})
-if(error){showT('Error foto: '+error.message,'error');setSubiendo(false);return}
-const{data:u}=supabase.storage.from('geinser-fotos').getPublicUrl(path)
-const res=await update(id,{evidencia:u.publicUrl});setSubiendo(false)
-if(res?.error){showT('Error: '+res.error.message,'error');return}
-showT('Foto subida')}
+const u=await subir('mantenimientos/'+id,file);const res=u.error?{error:{message:u.error}}:await update(id,{evidencia:u.url});setSubiendo(false)
+if(res.error){showT('No se guardó la foto: '+res.error.message,'error');return}
+showT('Foto guardada')}
 const fmtM2=v=>'$'+(Number(v)||0).toLocaleString('es-CO')
 if(loading)return<div style={{padding:40,textAlign:'center',color:'#9ca3af'}}>Cargando...</div>
 const hoyS=new Date();hoyS.setHours(0,0,0,0)
-const vencidos=data.filter(m=>m.proxima_fecha&&new Date(m.proxima_fecha+'T00:00:00')<hoyS&&m.estado!=='Cancelado'&&m.periodicidad!=='Unico').length
+const vencidos=data.filter(m=>m.proxima_fecha&&new Date(m.proxima_fecha+'T00:00:00')<hoyS&&m.estado!=='Cancelado'&&!(m.periodicidad==='Unico'&&m.estado==='Ejecutado')).length
 return(<div>
 <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:14,flexWrap:'wrap',gap:8}}>
-<div style={{display:'flex',alignItems:'center',gap:10}}><h2 style={{margin:0,fontSize:20,fontWeight:900,color:GD}}>Mantenimiento</h2>{vencidos>0&&<Bdg t={vencidos+' vencidos'} color="#dc2626"/>}</div>
+<div style={{display:'flex',alignItems:'center',gap:10}}><h2 style={{margin:0,fontSize:20,fontWeight:900,color:GD}}>Mantenimiento</h2>{vencidos>0&&<Bdg t={vencidos+(vencidos===1?' vencido':' vencidos')} color="#dc2626"/>}</div>
 <button onClick={()=>{setForm(FD);setEdit(null);setShow(true)}} style={{background:'#059669',color:'#fff',border:'none',borderRadius:12,padding:'9px 18px',fontWeight:800,cursor:'pointer',display:'flex',alignItems:'center',gap:6}}><Plus size={14}/>Nuevo</button>
 </div>
 {data.length===0&&<div style={{textAlign:'center',padding:50,color:'#9ca3af',background:'#fff',borderRadius:14,border:'1.5px dashed #e5e7eb'}}>Sin mantenimientos programados</div>}
 <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(min(300px,100%),1fr))',gap:14}}>
 {data.map(m=>{
 const dias=daysTo(m.proxima_fecha)
-const venc=m.proxima_fecha&&dias!==null&&dias<0&&m.estado!=='Cancelado'
+const venc=m.proxima_fecha&&dias!==null&&dias<0&&m.estado!=='Cancelado'&&!(m.periodicidad==='Unico'&&m.estado==='Ejecutado')
 const prox=m.proxima_fecha&&dias!==null&&dias>=0&&dias<=7
 const fProx=m.proxima_fecha?new Date(m.proxima_fecha+'T00:00:00'):null
 return(<div key={m.id} style={{background:'#fff',border:'1.5px solid '+(venc?'#fca5a5':prox?'#fde68a':'#e5e7eb'),borderRadius:14,padding:16}}>
@@ -809,15 +523,21 @@ return(<div key={m.id} style={{background:'#fff',border:'1.5px solid '+(venc?'#f
 <div style={{background:venc?'#fef2f2':'#f0f7ff',borderRadius:8,padding:'6px 8px'}}><div style={{color:'#9ca3af',fontSize:9,fontWeight:700}}>PROXIMO</div><div style={{color:venc?'#dc2626':GB,fontWeight:800}}>{fProx?fProx.toLocaleDateString('es-CO',{day:'2-digit',month:'long'}):'—'}</div></div>
 </div>
 {venc&&<div style={{background:'#fef2f2',borderRadius:8,padding:'6px 10px',fontSize:11,color:'#dc2626',fontWeight:700,marginBottom:8}}>⚠ Se paso el periodo sin ejecutarlo</div>}
+{Array.isArray(m.historial)&&m.historial.length>0&&<div style={{fontSize:11,color:'#6b7280',marginBottom:8}}>Ejecuciones registradas: <b>{m.historial.length}</b></div>}
 {Number(m.costo)>0&&<div style={{fontSize:11,color:'#6b7280',marginBottom:8}}>Costo: <b>{fmtM2(m.costo)}</b></div>}
 {m.evidencia&&<img src={m.evidencia} alt="" style={{width:'100%',height:80,objectFit:'cover',borderRadius:8,marginBottom:8}}/>}
 <div style={{display:'flex',gap:5,flexWrap:'wrap'}}>
-{m.periodicidad!=='Unico'||m.estado!=='Ejecutado'?<button onClick={()=>marcarEjecutado(m)} style={{background:'#f0fdf4',border:'none',borderRadius:7,padding:'5px 10px',cursor:'pointer',color:'#059669',fontSize:11,fontWeight:800}}>✓ Ejecutado hoy</button>:null}
+{m.periodicidad!=='Unico'||m.estado!=='Ejecutado'?<button onClick={()=>setEjec({m,fecha:isoLocal(),costo:m.costo||'',nota:''})} style={{background:'#f0fdf4',border:'none',borderRadius:7,padding:'5px 10px',cursor:'pointer',color:'#059669',fontSize:11,fontWeight:800}}>✓ Registrar ejecución</button>:null}
 <button onClick={()=>{setForm(Object.fromEntries(Object.keys(FD).map(k=>[k,m[k]??FD[k]])));setEdit(m);setShow(true)}} style={{background:'#f3f4f6',border:'none',borderRadius:7,padding:'5px 10px',cursor:'pointer',fontSize:11,fontWeight:700}}>Editar</button>
 <label style={{background:'#e8f4fd',borderRadius:7,padding:'5px 8px',cursor:'pointer',color:GB,display:'flex',alignItems:'center'}}><Camera size={12}/><input type="file" accept="image/*" style={{display:'none'}} onChange={e=>subF(e,m.id)} disabled={subiendo}/></label>
 <button onClick={()=>{if(window.confirm('Eliminar?'))remove(m.id)}} style={{background:'#fef2f2',border:'none',borderRadius:7,padding:'5px 8px',cursor:'pointer',color:'#dc2626'}}><Trash2 size={12}/></button>
 </div></div>)})}
 </div>
+{ejec&&<Modal title={'Registrar ejecución: '+ejec.m.area} onClose={()=>setEjec(null)}>
+<F label="Fecha en que se hizo" req><input style={inp} type="date" max={isoLocal()} value={ejec.fecha} onChange={e=>setEjec(p=>({...p,fecha:e.target.value}))}/></F>
+<F label="Costo ($)"><input style={inp} type="number" min="0" value={ejec.costo} onChange={e=>setEjec(p=>({...p,costo:e.target.value}))}/></F>
+<F label="Observación"><textarea style={{...inp,minHeight:55}} value={ejec.nota} onChange={e=>setEjec(p=>({...p,nota:e.target.value}))} placeholder="Trabajo realizado, repuestos, hallazgos..."/></F>
+<button onClick={marcarEjecutado} style={{width:'100%',background:'#059669',color:'#fff',border:'none',borderRadius:10,padding:12,fontWeight:800,cursor:'pointer'}}>Guardar ejecución</button></Modal>}
 {show&&<Modal title={edit?'Editar mantenimiento':'Nuevo mantenimiento'} onClose={()=>{setShow(false);setEdit(null);setForm(FD)}}>
 <F label="Area / Sistema" req><input style={inp} value={form.area} onChange={e=>Fv('area',e.target.value)} placeholder="Ej: Recarga extintores, Ascensor, Motobomba..."/></F>
 <F label="Proveedor"><input style={inp} value={form.proveedor} onChange={e=>Fv('proveedor',e.target.value)}/></F>
@@ -871,28 +591,18 @@ return<ModuloBase tabla="polizas" copropiedad={copropiedad} titulo="Polizas" col
 <button onClick={onD} style={{background:'#fef2f2',border:'none',borderRadius:7,padding:'6px 9px',cursor:'pointer',color:'#dc2626'}}><Trash2 size={12}/></button>
 </div></div>)}}/>}
 
-function Alertas(){
-const[alerts,setAlerts]=useState([]);const[loading,setLoading]=useState(true)
-useEffect(()=>{Promise.all([supabase.from('contratos').select('*,copropiedades(nombre)'),supabase.from('tareas').select('*,copropiedades(nombre)'),supabase.from('mantenimientos').select('*,copropiedades(nombre)'),supabase.from('cartera').select('*,copropiedades(nombre)'),supabase.from('pqrs').select('*,copropiedades(nombre)'),supabase.from('polizas').select('*,copropiedades(nombre)'),supabase.from('representacion_legal').select('*,copropiedades(nombre)')]).then(([c,t,m,k,p,pz,rl])=>{const a=[]
-;(c.data||[]).forEach(x=>{const d=daysTo(x.fecha_vencimiento);if(d!==null&&d>=0&&d<=90)a.push({tipo:'Contrato',icono:'📄',color:'#dc2626',msg:x.proveedor+' — '+x.servicio,sub:'Vence en '+d+'d ('+fmt(x.fecha_vencimiento)+') · '+(x.copropiedades?.nombre||''),u:d<=15?3:d<=45?2:1})
-if(x.fecha_vencimiento&&Number(x.dias_preaviso)>0&&x.estado==='Activo'){const fN=new Date(x.fecha_vencimiento+'T00:00:00');fN.setDate(fN.getDate()-Number(x.dias_preaviso));const dN=Math.ceil((fN-new Date().setHours(0,0,0,0))/864e5);if(dN>=-5&&dN<=20)a.push({tipo:'Notificar terminacion',icono:'📨',color:'#7c3aed',msg:x.proveedor+' — '+x.servicio,sub:(dN>=0?'Debes notificar la terminacion antes del '+fN.toLocaleDateString('es-CO',{day:'2-digit',month:'long'}):'¡Plazo de notificacion vencido hace '+Math.abs(dN)+'d!')+' · '+(x.copropiedades?.nombre||''),u:dN<=5?3:2})}})
-;(rl?.data||[]).forEach(x=>{const d=daysTo(x.fecha_vencimiento);if(d!==null&&d>=0&&d<=90)a.push({tipo:'Rep. Legal',icono:'⚖️',color:'#b45309',msg:'Representacion legal — '+(x.representante||''),sub:'Vence en '+d+'d · '+(x.copropiedades?.nombre||''),u:d<=15?3:d<=45?2:1})})
-;(pz?.data||[]).forEach(x=>{const d=daysTo(x.fin_vigencia);if(d!==null&&d>=0&&d<=40)a.push({tipo:'Poliza',icono:'🛡️',color:'#0891b2',msg:'Poliza '+(x.aseguradora||'')+' '+(x.numero_poliza||''),sub:'Vence el '+new Date(x.fin_vigencia+'T00:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'long'})+' ('+d+'d). Contacta al asesor para evitar que se cancele · '+(x.copropiedades?.nombre||''),u:d<=10?3:2})
-if(d!==null&&d<0)a.push({tipo:'Poliza VENCIDA',icono:'🛡️',color:'#dc2626',msg:'Poliza '+(x.aseguradora||'')+' '+(x.numero_poliza||''),sub:'Vencida hace '+Math.abs(d)+'d. Contacta al asesor URGENTE · '+(x.copropiedades?.nombre||''),u:3})})
-;(t.data||[]).forEach(x=>{const d=daysTo(x.fecha_limite);const activa=x.estado!=='Completada'&&x.estado!=='Cancelada'
-if(d!==null&&d<0&&activa)a.push({tipo:'Tarea vencida',icono:'⚠️',color:'#b91c1c',msg:x.titulo,sub:'Vencio hace '+Math.abs(d)+'d · '+(x.copropiedades?.nombre||''),u:3})
-if(d!==null&&d>=0&&d<=7&&activa)a.push({tipo:'Tarea por vencer',icono:'⏰',color:'#d97706',msg:x.titulo,sub:'Vence el '+new Date(x.fecha_limite+'T00:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'long'})+' ('+d+'d) · '+(x.copropiedades?.nombre||''),u:d<=2?3:2})
-if(activa&&Number(x.alerta_inactividad_dias)>0){const hist=Array.isArray(x.historial)?x.historial:[];const ultima=hist.length?new Date(hist[hist.length-1].fecha):new Date(x.created_at);const diasSin=Math.floor((Date.now()-ultima.getTime())/864e5);if(diasSin>=Number(x.alerta_inactividad_dias))a.push({tipo:'Tarea sin actividad',icono:'🔕',color:'#7c3aed',msg:x.titulo,sub:'Sin actividad hace '+diasSin+' dias (limite: '+x.alerta_inactividad_dias+'d) · '+(x.copropiedades?.nombre||''),u:2})}})
-;(m.data||[]).forEach(x=>{if(x.estado==='Cancelado')return;const d=daysTo(x.proxima_fecha);if(d!==null&&d>=0&&d<=7)a.push({tipo:'Mantenimiento',icono:'🔧',color:'#d97706',msg:x.area+' — '+(x.proveedor||''),sub:'Se vence el '+new Date(x.proxima_fecha+'T00:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'long'})+' ('+d+'d) · '+(x.copropiedades?.nombre||''),u:d<=2?3:2})
-if(d!==null&&d<0)a.push({tipo:'Mantenimiento VENCIDO',icono:'🔧',color:'#dc2626',msg:x.area+' — '+(x.proveedor||''),sub:'Se paso el periodo sin realizarlo (hace '+Math.abs(d)+'d) · '+(x.copropiedades?.nombre||''),u:3})})
-;(k.data||[]).forEach(x=>{if(x.estado==='En mora'&&Number(x.monto_deuda)>0)a.push({tipo:'Cartera mora',icono:'💰',color:'#7c3aed',msg:x.concepto+' — '+(x.deudor||''),sub:'Deuda: '+fmtM(x.monto_deuda)+' · '+(x.copropiedades?.nombre||''),u:2})})
-;(p.data||[]).filter(x=>x.estado!=='Cerrada').forEach(x=>a.push({tipo:'PQR '+x.tipo,icono:'📋',color:'#3b82f6',msg:(x.descripcion||'').slice(0,60),sub:(x.nombre_solicitante||'Anonimo')+' · '+(x.copropiedades?.nombre||''),u:x.prioridad==='Alta'?3:x.prioridad==='Media'?2:1}))
-a.sort((x,y)=>y.u-x.u);setAlerts(a);setLoading(false)})},[])
-if(loading)return<div style={{padding:40,textAlign:'center',color:'#9ca3af'}}>Cargando...</div>
-return(<div><div style={{display:'flex',alignItems:'center',gap:10,marginBottom:20}}><h2 style={{margin:0,fontSize:20,fontWeight:900,color:GD}}>Alertas</h2><span style={{background:alerts.length>0?'#dc2626':'#059669',color:'#fff',borderRadius:99,padding:'2px 10px',fontSize:12,fontWeight:800}}>{alerts.length}</span></div>
-{alerts.length===0&&<div style={{textAlign:'center',padding:60,color:'#9ca3af',background:'#fff',borderRadius:16,border:'1.5px solid #e5e7eb'}}><Bell size={48} color="#e5e7eb" style={{margin:'0 auto 16px',display:'block'}}/><p style={{fontSize:16}}>Sin alertas ✓</p></div>}
-<div style={{display:'grid',gap:10}}>{alerts.map((a,i)=>(<div key={i} style={{background:a.color+'09',border:`1.5px solid ${a.color}30`,borderLeft:`4px solid ${a.color}`,borderRadius:12,padding:'13px 16px',display:'flex',alignItems:'flex-start',gap:12}}><span style={{fontSize:20,flexShrink:0}}>{a.icono}</span><div style={{flex:1,minWidth:0}}><div style={{display:'flex',alignItems:'center',gap:8,marginBottom:3,flexWrap:'wrap'}}><Bdg t={a.tipo} color={a.color}/>{a.u===3&&<Bdg t="URGENTE" color="#dc2626" bg="#dc2626"/>}</div><div style={{fontWeight:800,color:GD,fontSize:13,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{a.msg}</div><div style={{fontSize:12,color:'#6b7280',marginTop:2}}>{a.sub}</div></div></div>))}</div>
-</div>)
+function Alertas({director,perfil,onAbrir}){
+const[al,setAl]=useState(null),[err,setErr]=useState(''),[f,setF]=useState('todas'),[ed,setEd]=useState('')
+useEffect(()=>{(async()=>{try{const[rc,D]=await Promise.all([supabase.from('copropiedades').select('*').order('nombre'),traerDatos()]);if(rc.error)throw rc.error
+const cops=director?rc.data:rc.data.filter(c=>c.delegado_id===perfil.id),ids=new Set(cops.map(c=>c.id));setAl(calcAlertas(D,cops,{director}).filter(a=>ids.has(a.cop)))}catch(e){setErr(e.message)}})()},[director,perfil.id])
+if(err)return<div role="alert" style={{background:'#fef2f2',color:'#b91c1c',padding:16,borderRadius:12}}>No se pudieron cargar las alertas: {err}</div>
+if(!al)return<div style={{padding:40,textAlign:'center',color:'#6b7280'}}>Cargando...</div>
+const T={todas:()=>true,venc:a=>a.venc,urg:a=>a.u===3&&!a.venc,prox:a=>a.u<3},base=al.filter(a=>!ed||a.cop===ed),ver=base.filter(T[f]),eds=[...new Map(al.map(a=>[a.cop,a.edificio]))]
+return(<div><h2 style={{margin:'0 0 14px',fontSize:20,color:GD}}>Alertas</h2>
+<div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>{[['todas','Todas'],['venc','Vencidas'],['urg','Urgentes'],['prox','Seguimiento']].map(([k,l])=><button key={k} aria-pressed={f===k} onClick={()=>setF(k)} style={{background:f===k?GB:'#fff',color:f===k?'#fff':'#4b5563',border:'1.5px solid '+(f===k?GB:'#e5e7eb'),borderRadius:99,padding:'7px 14px',cursor:'pointer',fontSize:13,fontWeight:600}}>{l} ({base.filter(T[k]).length})</button>)}
+{eds.length>1&&<select aria-label="Edificio" value={ed} onChange={e=>setEd(e.target.value)} style={{...inp,width:'auto',maxWidth:260,padding:'7px 10px'}}><option value="">Todos los edificios</option>{eds.map(([i,n])=><option key={i} value={i}>{n}</option>)}</select>}</div>
+{ver.length===0&&<div style={{textAlign:'center',padding:50,color:'#4b5563',background:'#fff',borderRadius:14,border:'1.5px solid #e5e7eb'}}><Bell size={36} color="#9ca3af" style={{margin:'0 auto 10px',display:'block'}}/>No hay alertas en este filtro</div>}
+<div style={{display:'grid',gap:8}}>{ver.map((a,i)=>(<button key={a.tipo+a.id+i} onClick={()=>onAbrir(a.cop,a.modulo)} style={{textAlign:'left',font:'inherit',background:'#fff',border:'1.5px solid #e5e7eb',borderRadius:12,padding:'12px 14px',cursor:'pointer',display:'flex',alignItems:'center',gap:10}}><div style={{flex:1,minWidth:0}}><div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:4}}><Bdg t={a.tipo} color={a.color}/>{a.u===3&&<Bdg t="URGENTE" color="#fff" bg="#b91c1c"/>}</div><div style={{fontWeight:700,color:GD,fontSize:14}}>{a.msg}</div><div style={{fontSize:12.5,color:'#4b5563',marginTop:2}}>{a.edificio} · {a.sub}</div></div><ChevronRight size={16} color="#6b7280"/></button>))}</div></div>)
 }
 function DelegadosPanel(){
 const{data:perfiles,loading,refetch}=useTable('perfiles');const{data:cops}=useTable('copropiedades')
@@ -948,42 +658,21 @@ return(<div><div style={{display:'flex',justifyContent:'space-between',alignItem
 {toast&&<Toast {...toast}/>}
 </div>)
 }
-async function generarPDF(cop,perfiles){
-const[c,t,m,k,s,p,sp,o,cot]=await Promise.all([supabase.from('contratos').select('*').eq('copropiedad_id',cop.id),supabase.from('tareas').select('*').eq('copropiedad_id',cop.id),supabase.from('mantenimientos').select('*').eq('copropiedad_id',cop.id),supabase.from('cartera').select('*').eq('copropiedad_id',cop.id),supabase.from('sgsst').select('*').eq('copropiedad_id',cop.id),supabase.from('pqrs').select('*').eq('copropiedad_id',cop.id),supabase.from('servicios_publicos').select('*').eq('copropiedad_id',cop.id),supabase.from('obras').select('*').eq('copropiedad_id',cop.id),supabase.from('cotizaciones').select('*').eq('copropiedad_id',cop.id)])
-const del=perfiles.find(x=>x.id===cop.delegado_id);const fecha=new Date().toLocaleDateString('es-CO',{day:'2-digit',month:'long',year:'numeric'})
-const sec=(titulo,rows,hs,cells)=>rows?.length>0?`<div class="sec"><div class="sh">${titulo} (${rows.length})</div><table><tr>${hs.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${cells(r)}</tr>`).join('')}</table></div>`:''
-const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Informe ${cop.nombre}</title><style>*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}body{padding:28px;color:#1f2937;font-size:12px}.h{background:#0d2d4a;color:#fff;padding:20px 28px;border-radius:12px;margin-bottom:20px;display:flex;justify-content:space-between}.logo{font-size:20px;font-weight:900}.logo span{color:#c9a227}.sec{margin-bottom:16px;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden}.sh{background:#1e6fae;color:#fff;padding:8px 14px;font-weight:800}table{width:100%;border-collapse:collapse}th{background:#f1f5f9;padding:6px 10px;text-align:left;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase}td{padding:6px 10px;border-bottom:1px solid #f3f4f6;font-size:11px}tr:last-child td{border:none}.ig{display:grid;grid-template-columns:1fr 1fr}.ii{padding:8px 14px;border-bottom:1px solid #f3f4f6}.il{font-size:9px;color:#9ca3af;font-weight:700;text-transform:uppercase}.iv{font-size:12px;font-weight:700;color:#1f2937;margin-top:1px}.ft{margin-top:20px;border-top:1px solid #e5e7eb;padding-top:12px;text-align:center;color:#9ca3af;font-size:10px}</style></head><body>
-<div class="h"><div><div class="logo">GEIN<span>SER</span> PROHORIZONTAL</div><div style="font-size:10px;opacity:.6;margin-top:3px">Plataforma de Gestion Integral</div></div><div style="text-align:right"><div style="font-size:15px;font-weight:800">INFORME DE GESTION</div><div style="font-size:10px;opacity:.7">Generado: ${fecha}</div></div></div>
-<div class="sec"><div class="sh">🏢 Informacion General</div><div class="ig">${[['Copropiedad',cop.nombre],['Direccion',cop.direccion||'—'],['Ciudad',cop.ciudad||'Bogota'],['Tipo',cop.tipo||'—'],['Unidades',cop.unidades||0],['Honorarios',fmtM(cop.honorarios)+'/mes'],['Delegado',del?.nombre||'Sin asignar'],['Vigencia',fmt(cop.fecha_inicio)+' — '+fmt(cop.fecha_vencimiento)]].map(([l,v])=>`<div class="ii"><div class="il">${l}</div><div class="iv">${v}</div></div>`).join('')}</div></div>
-${sec('📄 Contratos',c.data,['Proveedor','Servicio','Valor','Vencimiento','Estado'],r=>`<td>${r.proveedor}</td><td>${r.servicio}</td><td>${fmtM(r.valor)}</td><td>${fmt(r.fecha_vencimiento)}</td><td>${r.estado}</td>`)}
-${sec('✅ Tareas',t.data,['Titulo','Prioridad','Estado','Avance','Limite'],r=>`<td>${r.titulo}</td><td>${r.prioridad}</td><td>${r.estado}</td><td>${r.progreso||0}%</td><td>${fmt(r.fecha_limite)}</td>`)}
-${sec('🔧 Mantenimiento',m.data,['Area','Proveedor','Periodicidad','Proxima fecha','Estado'],r=>`<td>${r.area}</td><td>${r.proveedor||'—'}</td><td>${r.periodicidad}</td><td>${fmt(r.proxima_fecha)}</td><td>${r.estado}</td>`)}
-${sec('💰 Cartera',k.data,['Concepto','Deudor','Deuda','Recuperado','Estado'],r=>`<td>${r.concepto}</td><td>${r.deudor||'—'}</td><td style="color:#dc2626;font-weight:700">${fmtM(r.monto_deuda)}</td><td style="color:#059669">${fmtM(r.monto_recuperado)}</td><td>${r.estado}</td>`)}
-${sec('📋 PQRs',p.data,['Tipo','Descripcion','Solicitante','Recibida','Estado'],r=>`<td>${r.tipo}</td><td>${(r.descripcion||'').slice(0,45)}</td><td>${r.nombre_solicitante||'—'}</td><td>${fmt(r.fecha_recepcion)}</td><td>${r.estado}</td>`)}
-${sec('⚡ Servicios Publicos',sp.data,['Servicio','Periodo','Consumo','Valor','Estado'],r=>`<td>${r.servicio}</td><td>${r.periodo||'—'}</td><td>${r.consumo} ${r.unidad_consumo}</td><td style="font-weight:700">${fmtM(r.valor)}</td><td>${r.estado}</td>`)}
-${sec('🏗 Obras',o.data,['Nombre','Contratista','Avance','Valor','Estado'],r=>`<td>${r.nombre}</td><td>${r.contratista||'—'}</td><td style="font-weight:700;color:#f97316">${r.porcentaje_avance||0}%</td><td>${fmtM(r.valor_contrato)}</td><td>${r.estado}</td>`)}
-${sec('📎 Cotizaciones',cot.data,['Descripcion','Proveedor','Valor','Solicitud','Estado'],r=>`<td>${(r.descripcion||'').slice(0,40)}</td><td>${r.proveedor||'—'}</td><td style="color:#8b5cf6;font-weight:700">${fmtM(r.valor)}</td><td>${fmt(r.fecha_solicitud)}</td><td>${r.estado}</td>`)}
-${sec('🛡 SG-SST',s.data,['Actividad','Responsable','Programada','Ejecutada','Estado'],r=>`<td>${r.actividad}</td><td>${r.responsable||'—'}</td><td>${fmt(r.fecha_programada)}</td><td>${fmt(r.fecha_ejecutada)}</td><td>${r.completada?'Ejecutada':'Pendiente'}</td>`)}
-<div class="ft"><p>Informe generado por Geinser Prohorizontal · ${fecha}</p></div></body></html>`
-const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download=`Informe_${cop.nombre.replace(/\s+/g,'_')}_${new Date().toISOString().slice(0,10)}.html`;a.click();URL.revokeObjectURL(a.href)}
 function Copropiedades({perfil,onSelect}){
 const{data:cops,loading,insert,update,remove}=useTable('copropiedades');const{data:perfiles}=useTable('perfiles')
-const copsVisibles=perfil?.rol==='delegado'?cops.filter(x=>x.delegado_id===perfil.id):cops
-const[infCop,setInfCop]=useState(null);const[tipoInfC,setTipoInfC]=useState('mes')
-const hoyDC=new Date();const[mesInfC,setMesInfC]=useState(hoyDC.getMonth());const[anioInfC,setAnioInfC]=useState(hoyDC.getFullYear());const[genC,setGenC]=useState(false)
-async function generarInfDeCop(){setGenC(true);try{await genInformePDF({copropiedades:[infCop],getDelegado:cp=>perfiles.find(p=>p.id===cp.delegado_id)?.nombre,tipoInf:tipoInfC,mesInf:mesInfC,anioInf:anioInfC});setInfCop(null)}catch(err){alert('Error PDF: '+err.message)}setGenC(false)}
-const delegados=perfiles.filter(p=>p.rol==='delegado')
+const[infCop,setInfCop]=useState(null)
 const[show,setShow]=useState(false);const[edit,setEdit]=useState(null)
 const FD={nombre:'',direccion:'',ciudad:'Bogota',tipo:'Residencial',unidades:'',honorarios:'',fecha_inicio:'',fecha_vencimiento:'',delegado_id:'',notas:''}
 const[form,setForm]=useState(FD);const Fv=(k,v)=>setForm(p=>({...p,[k]:v}))
 const[toast,setToast]=useState(null);const showT=(m,t='success')=>{setToast({msg:m,type:t});setTimeout(()=>setToast(null),3000)}
-async function save(){if(!form.nombre){showT('Nombre requerido','error');return};const p={...form,unidades:Number(form.unidades)||0,honorarios:Number(form.honorarios)||0,delegado_id:form.delegado_id||null};const res=edit?await update(edit.id,p):await insert(p);if(res?.error){showT('Error al guardar: '+res.error.message,'error');return}
+async function save(){if(!form.nombre.trim()){showT('Nombre requerido','error');return};if(cops.some(x=>x.id!==edit?.id&&x.nombre.trim().toLowerCase()===form.nombre.trim().toLowerCase())){showT('Ya existe un edificio con ese nombre','error');return};const p={...form,nombre:form.nombre.trim(),unidades:Number(form.unidades)||0,honorarios:Number(form.honorarios)||0,delegado_id:form.delegado_id||null};const res=edit?await update(edit.id,p):await insert(p);if(res?.error){showT('Error al guardar: '+res.error.message,'error');return}
 if(p.delegado_id&&p.delegado_id!==(edit?.delegado_id||null)){
 const dg=perfiles.find(x=>x.id===p.delegado_id)
 if(dg?.email){const{data:{session}}=await supabase.auth.getSession()
 fetch('https://xtqwbyfolbmiidiurmch.supabase.co/functions/v1/crear-delegado',{method:'POST',headers:{'Authorization':'Bearer '+(session?.access_token||''),'Content-Type':'application/json'},body:JSON.stringify({notificar_asignacion:true,email:dg.email,nombre:dg.nombre,copropiedad:p.nombre})}).catch(()=>{})
 }}
 showT(edit?'Actualizada':'Copropiedad creada');setShow(false);setEdit(null);setForm(FD)}
+async function borrar(ct){const t=window.prompt('Esto borra DEFINITIVAMENTE el edificio y toda su información (tareas, contratos, fotos, historial).\n\nPara confirmar escribe el nombre exacto: '+ct.nombre);if(t===null)return;if(t.trim()!==ct.nombre.trim()){showT('El nombre no coincide. No se borró nada.','error');return}const x=await remove(ct.id);showT(x.error?'No se eliminó: '+x.error.message:'Edificio eliminado',x.error?'error':'success')}
 const myCops=perfil.rol==='delegado'?cops.filter(c=>c.delegado_id===perfil.id):cops
 if(loading)return<div style={{padding:40,textAlign:'center',color:'#9ca3af'}}>Cargando...</div>
 return(<div>
@@ -994,27 +683,16 @@ return(<div>
 <div style={{display:'flex',justifyContent:'space-between',marginBottom:10}}><div style={{background:'#e8f4fd',borderRadius:9,padding:7}}><Building2 size={18} color={GB}/></div>
 <div style={{display:'flex',gap:4}}>{d!==null&&d>=0&&d<=90&&<Bdg t={d+'d'} color="#dc2626"/>}
 <button onClick={e=>{e.stopPropagation();setInfCop(ct)}} style={{background:'#f0f7ff',border:'none',borderRadius:7,padding:'4px 7px',cursor:'pointer',color:GB,display:'flex',alignItems:'center',gap:2,fontSize:10,fontWeight:700}} title="Informe PDF"><Download size={11}/>PDF</button>
-{perfil.rol==='director'&&<><button onClick={e=>{e.stopPropagation();setForm({...ct,unidades:String(ct.unidades),honorarios:String(ct.honorarios),delegado_id:ct.delegado_id||''});setEdit(ct);setShow(true)}} style={{background:'#f3f4f6',border:'none',borderRadius:7,padding:'4px 7px',cursor:'pointer'}}><Edit2 size={12}/></button><button onClick={e=>{e.stopPropagation();if(window.confirm('Eliminar?'))remove(ct.id)}} style={{background:'#fef2f2',border:'none',borderRadius:7,padding:'4px 7px',cursor:'pointer',color:'#dc2626'}}><Trash2 size={12}/></button></>}
+{perfil.rol==='director'&&<><button onClick={e=>{e.stopPropagation();setForm({...ct,unidades:String(ct.unidades),honorarios:String(ct.honorarios),delegado_id:ct.delegado_id||''});setEdit(ct);setShow(true)}} style={{background:'#f3f4f6',border:'none',borderRadius:7,padding:'4px 7px',cursor:'pointer'}}><Edit2 size={12}/></button><button onClick={e=>{e.stopPropagation();borrar(ct)}} style={{background:'#fef2f2',border:'none',borderRadius:7,padding:'4px 7px',cursor:'pointer',color:'#dc2626'}}><Trash2 size={12}/></button></>}
 </div></div>
 <div style={{fontWeight:900,fontSize:15,color:GD,marginBottom:2}}>{ct.nombre}</div>
 <div style={{fontSize:12,color:'#6b7280',marginBottom:8}}>{ct.direccion||'Sin direccion'}</div>
 <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:4}}>{[{l:'Tipo',v:ct.tipo},{l:'Unidades',v:ct.unidades},{l:'Honorarios',v:fmtM(ct.honorarios)},{l:'Delegado',v:del?.nombre||'Sin asignar'}].map(({l,v})=>(<div key={l} style={{background:'#f9fafb',borderRadius:6,padding:'5px 8px'}}><div style={{fontSize:9,color:'#9ca3af'}}>{l}</div><div style={{fontSize:11,fontWeight:700,color:'#374151',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v}</div></div>))}</div>
 </div>)})}
 </div>
-{show&&<Modal title={edit?'Editar':'Nueva copropiedad'} onClose={()=>{setShow(false);setEdit(null)}} wide><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(180px,1fr))',gap:12}}><div style={{gridColumn:'1/-1'}}><F label="Nombre" req><input style={inp} value={form.nombre} onChange={e=>Fv('nombre',e.target.value)}/></F></div><F label="Direccion"><input style={inp} value={form.direccion} onChange={e=>Fv('direccion',e.target.value)}/></F><F label="Ciudad"><input style={inp} value={form.ciudad} onChange={e=>Fv('ciudad',e.target.value)}/></F><F label="Tipo"><select style={inp} value={form.tipo} onChange={e=>Fv('tipo',e.target.value)}><option>Residencial</option><option>Comercial</option><option>Mixto</option><option>Oficinas</option></select></F><F label="Unidades"><input style={inp} type="number" value={form.unidades} onChange={e=>Fv('unidades',e.target.value)}/></F><F label="Honorarios ($)"><input style={inp} type="number" value={form.honorarios} onChange={e=>Fv('honorarios',e.target.value)}/></F><F label="Delegado"><select style={inp} value={form.delegado_id} onChange={e=>Fv('delegado_id',e.target.value)}><option value="">Sin asignar</option>{delegados.map(d=><option key={d.id} value={d.id}>{d.nombre}</option>)}</select></F><F label="Inicio"><input style={inp} type="date" value={form.fecha_inicio} onChange={e=>Fv('fecha_inicio',e.target.value)}/></F><F label="Vencimiento"><input style={inp} type="date" value={form.fecha_vencimiento} onChange={e=>Fv('fecha_vencimiento',e.target.value)}/></F><div style={{gridColumn:'1/-1'}}><F label="Notas"><textarea style={{...inp,resize:'vertical',minHeight:45}} value={form.notas} onChange={e=>Fv('notas',e.target.value)}/></F></div></div><div style={{display:'flex',gap:10,marginTop:8}}><button onClick={()=>{setShow(false);setEdit(null)}} style={{flex:1,background:'#f3f4f6',border:'none',borderRadius:10,padding:11,cursor:'pointer',fontWeight:700}}>Cancelar</button><button onClick={save} style={{flex:2,background:GB,color:'#fff',border:'none',borderRadius:10,padding:11,cursor:'pointer',fontWeight:800}}>{edit?'Guardar':'Crear'}</button></div></Modal>}
+{show&&<Modal title={edit?'Editar':'Nueva copropiedad'} onClose={()=>{setShow(false);setEdit(null)}} wide><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(180px,1fr))',gap:12}}><div style={{gridColumn:'1/-1'}}><F label="Nombre" req><input style={inp} value={form.nombre} onChange={e=>Fv('nombre',e.target.value)}/></F></div><F label="Direccion"><input style={inp} value={form.direccion} onChange={e=>Fv('direccion',e.target.value)}/></F><F label="Ciudad"><input style={inp} value={form.ciudad} onChange={e=>Fv('ciudad',e.target.value)}/></F><F label="Tipo"><select style={inp} value={form.tipo} onChange={e=>Fv('tipo',e.target.value)}><option>Residencial</option><option>Comercial</option><option>Mixto</option><option>Oficinas</option></select></F><F label="Unidades"><input style={inp} type="number" value={form.unidades} onChange={e=>Fv('unidades',e.target.value)}/></F><F label="Honorarios ($)"><input style={inp} type="number" value={form.honorarios} onChange={e=>Fv('honorarios',e.target.value)}/></F><F label="Delegado"><select style={inp} value={form.delegado_id} onChange={e=>Fv('delegado_id',e.target.value)}><option value="">Sin asignar</option>{perfiles.filter(d=>d.activo!==false&&(d.rol==='delegado'||d.rol==='director')||d.id===form.delegado_id).map(d=><option key={d.id} value={d.id}>{d.nombre}{d.rol==='director'?' (Director)':''}</option>)}</select></F><F label="Inicio"><input style={inp} type="date" value={form.fecha_inicio||''} onChange={e=>Fv('fecha_inicio',e.target.value)}/></F><F label="Vencimiento"><input style={inp} type="date" value={form.fecha_vencimiento||''} onChange={e=>Fv('fecha_vencimiento',e.target.value)}/></F><div style={{gridColumn:'1/-1'}}><F label="Notas"><textarea style={{...inp,resize:'vertical',minHeight:45}} value={form.notas} onChange={e=>Fv('notas',e.target.value)}/></F></div></div><div style={{display:'flex',gap:10,marginTop:8}}><button onClick={()=>{setShow(false);setEdit(null)}} style={{flex:1,background:'#f3f4f6',border:'none',borderRadius:10,padding:11,cursor:'pointer',fontWeight:700}}>Cancelar</button><button onClick={save} style={{flex:2,background:GB,color:'#fff',border:'none',borderRadius:10,padding:11,cursor:'pointer',fontWeight:800}}>{edit?'Guardar':'Crear'}</button></div></Modal>}
 {toast&&<Toast {...toast}/>}
-{infCop&&<Modal title={'Informe de gestion - '+infCop.nombre} onClose={()=>setInfCop(null)}>
-<div style={{display:'flex',gap:8,marginBottom:16}}>
-<button onClick={()=>setTipoInfC('mes')} style={{flex:1,background:tipoInfC==='mes'?GB:'#fff',color:tipoInfC==='mes'?'#fff':'#6b7280',border:'1.5px solid '+(tipoInfC==='mes'?GB:'#e5e7eb'),borderRadius:10,padding:'10px 0',cursor:'pointer',fontWeight:800,fontSize:13}}>Mensual</button>
-<button onClick={()=>setTipoInfC('anio')} style={{flex:1,background:tipoInfC==='anio'?GB:'#fff',color:tipoInfC==='anio'?'#fff':'#6b7280',border:'1.5px solid '+(tipoInfC==='anio'?GB:'#e5e7eb'),borderRadius:10,padding:'10px 0',cursor:'pointer',fontWeight:800,fontSize:13}}>Anual</button>
-</div>
-<div style={{display:'grid',gridTemplateColumns:tipoInfC==='mes'?'1fr 1fr':'1fr',gap:10,marginBottom:16}}>
-{tipoInfC==='mes'&&<F label="Mes"><select style={inp} value={mesInfC} onChange={e=>setMesInfC(Number(e.target.value))}>{MESES_INF.map((m,i2)=><option key={m} value={i2}>{m}</option>)}</select></F>}
-<F label="Año"><select style={inp} value={anioInfC} onChange={e=>setAnioInfC(Number(e.target.value))}>{[hoyDC.getFullYear(),hoyDC.getFullYear()-1,hoyDC.getFullYear()-2].map(a=><option key={a} value={a}>{a}</option>)}</select></F>
-</div>
-<div style={{background:'#f0f7ff',borderRadius:10,padding:12,fontSize:12,color:'#1e40af',marginBottom:16}}>Informe gerencial completo: indicadores, graficas de gestion, contratos, polizas, tareas, mantenimientos, PQRs, cartera, SG-SST, obras y registro fotografico.</div>
-<button onClick={generarInfDeCop} disabled={genC} style={{width:'100%',background:genC?'#9ca3af':GD,color:'#fff',border:'none',borderRadius:10,padding:12,fontWeight:800,cursor:genC?'wait':'pointer'}}>{genC?'Generando informe...':'📄 Generar y descargar PDF'}</button>
-</Modal>}
+{infCop&&<ModalInforme cops={[infCop]} fijo={infCop} getDelegado={x=>perfiles.find(p=>p.id===x.delegado_id)?.nombre} onClose={()=>setInfCop(null)}/>}
 </div>)
 }
 // ========= DASHBOARD PRINCIPAL CON RESPONSIVE =========
@@ -1024,14 +702,18 @@ const modoAcceso=localStorage.getItem('geinser_modo')
 const perfil=(perfilRaw?.rol==='director'&&modoAcceso==='delegado')?{...perfilRaw,rol:'delegado'}:perfilRaw
 const[tab,setTab]=useState('copropiedades')
 useEffect(()=>{if(perfil?.rol==='director')setTab('panel')},[perfil?.rol])
-const[selCop,setSelCop]=useState(null)
+const[selCop,setSel]=useState(null)
 const[subTab,setSubTab]=useState('contratos')
 const[menuOpen,setMenuOpen]=useState(false)
 const[masOpen,setMasOpen]=useState(false)
 const[mobile,setMobile]=useState(isMob())
 useEffect(()=>{const fn=()=>setMobile(isMob());window.addEventListener('resize',fn);return()=>window.removeEventListener('resize',fn)},[])
-const{data:cops}=useTable('copropiedades')
+const{data:cops,refetch:recargarCops}=useTable('copropiedades')
 const{data:perfiles}=useTable('perfiles')
+// El boton Atras del celular vuelve a la lista de edificios en vez de salir de la app
+useEffect(()=>{const f=()=>setSel(null);window.addEventListener('popstate',f);return()=>window.removeEventListener('popstate',f)},[])
+const setSelCop=ct=>{setMasOpen(false);if(ct){window.history.pushState({...window.history.state,gz:1},'');setSel({...ct,_delegado:perfiles.find(p=>p.id===ct.delegado_id)?.nombre});recargarCops()}else setSel(null)}
+const abrir=(id,modulo)=>{const ct=cops.find(x=>x.id===id);if(ct){setSelCop(ct);setSubTab(modulo)}}
 if(!perfil)return<div style={{display:'flex',alignItems:'center',justifyContent:'center',minHeight:'100vh',background:GD}}><div style={{color:'rgba(255,255,255,0.6)'}}>Cargando...</div></div>
 const menuItems=[...(perfil.rol==='director'?[{key:'panel',label:'Panel de Control',icon:TrendingUp}]:[]),{key:'copropiedades',label:'Copropiedades',icon:Building2},{key:'alertas',label:'Alertas',icon:Bell},...(perfil.rol==='director'?[{key:'delegados',label:'Delegados',icon:Users}]:[]),{key:'miperfil',label:'Mi Perfil',icon:UserCog}]
 const subItemsTop=[{key:'contratos',label:'Contratos',icon:Briefcase,color:'#7c3aed'},{key:'tareas',label:'Tareas',icon:CheckSquare,color:GB},{key:'mantenimiento',label:'Mantenimiento',icon:Wrench,color:'#059669'}]
@@ -1041,7 +723,7 @@ const goTab=(k)=>{setTab(k);setMenuOpen(false)}
 const goSub=(k)=>{setSubTab(k);setMasOpen(false);setMenuOpen(false)}
 // ---- MENÚ LATERAL DESKTOP ----
 const SidebarDesktop=()=>(<div style={{width:220,background:GD,height:'100vh',position:'fixed',left:0,top:0,zIndex:200,display:'flex',flexDirection:'column'}}>
-<div style={{padding:'16px 18px 12px',borderBottom:'1px solid #1a4a6e'}}><div style={{display:'flex',alignItems:'center',gap:10}}><div style={{background:'#1e6fae',borderRadius:10,width:40,height:40,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><span style={{fontSize:22,fontWeight:900,color:'#c9a227'}}>G</span></div><div><div style={{fontSize:15,fontWeight:900,color:'#fff',letterSpacing:'1px'}}>GEINSER</div><div style={{fontSize:8,fontWeight:700,color:'#c9a227',letterSpacing:'3px',marginTop:2}}>PROHORIZONTAL</div></div></div></div>
+<div style={{padding:'16px 18px 12px',borderBottom:'1px solid #1a4a6e'}}><div style={{background:'#fff',borderRadius:10,padding:'8px 10px'}}><img src="/logo-geinser.png" alt="Geinser Prohorizontal" style={{display:'block',width:'100%'}}/></div></div>
 <div style={{padding:'8px 14px',borderBottom:'1px solid rgba(255,255,255,0.08)'}}><div style={{fontSize:9,color:'rgba(255,255,255,0.4)',fontWeight:700}}>{perfil.rol==='director'?'DIRECTOR':'DELEGADO'}</div><div style={{fontSize:12,fontWeight:700,color:'#fff',marginTop:1}}>{perfil.nombre}</div></div>
 {selCop&&<div style={{padding:'8px 14px',borderBottom:'1px solid rgba(255,255,255,0.08)',background:'rgba(30,111,174,0.25)'}}><div style={{fontSize:9,color:'rgba(255,255,255,0.4)',marginBottom:1}}>COPROPIEDAD</div><div style={{fontSize:11,fontWeight:700,color:'#fff',marginBottom:2}}>{selCop.nombre}</div><button onClick={()=>{setSelCop(null);setTab('copropiedades')}} style={{background:'none',border:'none',color:'rgba(255,255,255,0.4)',fontSize:10,cursor:'pointer',padding:0,display:'flex',alignItems:'center',gap:3}}><ArrowLeft size={10}/>Volver</button></div>}
 <nav style={{flex:1,padding:'4px 0',overflowY:'auto'}}>
@@ -1054,7 +736,7 @@ const SidebarDesktop=()=>(<div style={{width:220,background:GD,height:'100vh',po
 const TopBarMobile=()=>(<div style={{background:GD,padding:'0 16px',height:52,display:'flex',alignItems:'center',justifyContent:'space-between',position:'fixed',top:0,left:0,right:0,zIndex:300}}>
 <div style={{display:'flex',alignItems:'center',gap:10}}>
 {selCop&&<button onClick={()=>{setSelCop(null);setTab('copropiedades')}} style={{background:'rgba(255,255,255,0.1)',border:'none',borderRadius:8,padding:'6px 8px',cursor:'pointer',color:'#fff',display:'flex',alignItems:'center'}}><ArrowLeft size={16}/></button>}
-<div style={{display:'flex',alignItems:'center',gap:8}}><div style={{background:'#1e6fae',borderRadius:8,width:30,height:30,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><span style={{fontSize:16,fontWeight:900,color:'#c9a227'}}>G</span></div><div><div style={{fontSize:12,fontWeight:900,color:'#fff',letterSpacing:'1px'}}>GEINSER</div><div style={{fontSize:7,fontWeight:700,color:'#c9a227',letterSpacing:'2px',marginTop:1}}>PROHORIZONTAL</div></div></div>
+<div style={{background:'#fff',borderRadius:10,padding:'4px 7px'}}><img src="/logo-geinser.png" alt="Geinser Prohorizontal" style={{display:'block',height:28}}/></div>
 </div>
 <div style={{display:'flex',alignItems:'center',gap:8}}>
 {selCop&&<span style={{color:'rgba(255,255,255,0.7)',fontSize:12,fontWeight:700,maxWidth:120,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{selCop.nombre}</span>}
@@ -1092,7 +774,7 @@ return(<div style={{position:'fixed',bottom:0,left:0,right:0,background:'#fff',b
 <Icon size={20} color={subTab===key?color:'#9ca3af'}/>
 <span style={{fontSize:9,color:subTab===key?color:'#9ca3af',fontWeight:subTab===key?700:400,whiteSpace:'nowrap'}}>{label}</span>
 </button>))}
-<button onClick={()=>{if(masActivo)setSubTab(subItemsMas[0].key);else setMasOpen(!masOpen)}} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:2,padding:'8px 4px',border:'none',background:'transparent',cursor:'pointer',position:'relative',borderTop:`2px solid ${masActivo?subItemsMas.find(x=>x.key===subTab)?.color||GB:'transparent'}`}}>
+<button onClick={()=>setMasOpen(!masOpen)} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:2,padding:'8px 4px',border:'none',background:'transparent',cursor:'pointer',position:'relative',borderTop:`2px solid ${masActivo?subItemsMas.find(x=>x.key===subTab)?.color||GB:'transparent'}`}}>
 {masActivo?<CheckSquare size={20} color={subItemsMas.find(x=>x.key===subTab)?.color||GB}/>:<Menu size={20} color={masOpen?GB:'#9ca3af'}/>}
 <span style={{fontSize:9,color:masActivo?subItemsMas.find(x=>x.key===subTab)?.color||GB:masOpen?GB:'#9ca3af',fontWeight:masActivo||masOpen?700:400}}>Mas</span>
 </button>
@@ -1106,15 +788,15 @@ return(<div style={{position:'fixed',bottom:0,left:0,right:0,background:'#fff',b
 </div>)
 }
 // ---- RENDER ----
-const ContentArea=()=>(<div style={{flex:1,padding:mobile?'16px':24,overflowY:'auto',paddingBottom:mobile&&selCop?'80px':'24px'}}>
-{!selCop&&tab==='panel'&&perfil.rol==='director'&&<PanelControl onSelect={ct=>{setSelCop(ct);setSubTab('tareas')}}/>}
+const ContentArea=()=>(<ErrorBoundary donde={selCop?selCop.nombre+' / '+subTab:tab}><div key={(selCop?.id||'')+(selCop?subTab:tab)} style={{flex:1,padding:mobile?'16px':24,overflowY:'auto',paddingBottom:mobile&&selCop?'80px':'24px'}}>
+{!selCop&&tab==='panel'&&perfil.rol==='director'&&<PanelControl onAbrir={abrir}/>}
 {!selCop&&tab==='copropiedades'&&<Copropiedades perfil={perfil} onSelect={ct=>{setSelCop(ct);setSubTab('contratos')}}/>}
-{!selCop&&tab==='alertas'&&<Alertas/>}
+{!selCop&&tab==='alertas'&&<Alertas director={perfil.rol==='director'} perfil={perfil} onAbrir={abrir}/>}
 {!selCop&&tab==='delegados'&&perfil.rol==='director'&&<DelegadosPanel/>}
 {!selCop&&tab==='miperfil'&&<MiPerfil perfil={perfil}/>}
 {selCop&&subTab==='contratos'&&<Contratos copropiedad={selCop}/>}
 {selCop&&subTab==='tareas'&&<Tareas copropiedad={selCop} perfil={perfil}/>}
-{selCop&&subTab==='mantenimiento'&&<Mantenimiento copropiedad={selCop}/>}
+{selCop&&subTab==='mantenimiento'&&<Mantenimiento copropiedad={selCop} perfil={perfil}/>}
 {selCop&&subTab==='polizas'&&<Polizas copropiedad={selCop}/>}
 {selCop&&subTab==='replegal'&&<RepresentacionLegal copropiedad={selCop}/>}
 {selCop&&subTab==='cartera'&&<Cartera copropiedad={selCop}/>}
@@ -1123,27 +805,27 @@ const ContentArea=()=>(<div style={{flex:1,padding:mobile?'16px':24,overflowY:'a
 {selCop&&subTab==='servicios'&&<ServiciosPublicos copropiedad={selCop}/>}
 {selCop&&subTab==='obras'&&<Obras copropiedad={selCop}/>}
 {selCop&&subTab==='cotizaciones'&&<Cotizaciones copropiedad={selCop}/>}
-</div>)
+</div></ErrorBoundary>)
 if(mobile)return(
 <div style={{display:'flex',flexDirection:'column',minHeight:'100vh',fontFamily:"'Segoe UI',system-ui,sans-serif",background:'#f1f5f9'}}>
-<TopBarMobile/>
-<MenuHamburguesa/>
+{TopBarMobile()}
+{MenuHamburguesa()}
 <div style={{flex:1,marginTop:52,display:'flex',flexDirection:'column'}}>
 <div style={{background:'#fff',borderBottom:'1px solid #e5e7eb',padding:'0 16px',height:40,display:'flex',alignItems:'center',justifyContent:'space-between'}}>
 <h1 style={{margin:0,fontSize:13,fontWeight:800,color:GD,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{selCop?subTab.charAt(0).toUpperCase()+subTab.slice(1):tab.charAt(0).toUpperCase()+tab.slice(1)}</h1>
 <div style={{fontSize:10,color:'#9ca3af',flexShrink:0}}>{new Date().toLocaleDateString('es-CO',{day:'2-digit',month:'short'})}</div>
 </div>
-<ContentArea/>
+{ContentArea()}
 </div>
-<BottomBar/>
+{BottomBar()}
 </div>
 )
 return(
 <div style={{display:'flex',minHeight:'100vh',fontFamily:"'Segoe UI',system-ui,sans-serif",background:'#f1f5f9'}}>
-<SidebarDesktop/>
+{SidebarDesktop()}
 <div style={{marginLeft:220,flex:1,display:'flex',flexDirection:'column'}}>
 <div style={{background:'#fff',borderBottom:'1px solid #e5e7eb',padding:'0 24px',height:50,display:'flex',alignItems:'center',justifyContent:'space-between',position:'sticky',top:0,zIndex:100}}><h1 style={{margin:0,fontSize:15,fontWeight:800,color:GD}}>{selCop?selCop.nombre:tab.charAt(0).toUpperCase()+tab.slice(1)}</h1><div style={{fontSize:11,color:'#9ca3af'}}>{new Date().toLocaleDateString('es-CO',{day:'2-digit',month:'short',year:'numeric'})}</div></div>
-<ContentArea/>
+{ContentArea()}
 </div>
 </div>
 )

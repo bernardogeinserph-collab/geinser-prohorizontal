@@ -5,9 +5,10 @@ import{supabase}from'../lib/supabase'
 
 export default function Login(){
 const[instPrompt,setInstPrompt]=useState(null);const[showInst,setShowInst]=useState(false)
+const instalada=window.matchMedia?.('(display-mode: standalone)').matches||window.navigator.standalone===true
 useEffect(()=>{const h=e=>{e.preventDefault();setInstPrompt(e)};window.addEventListener('beforeinstallprompt',h);return()=>window.removeEventListener('beforeinstallprompt',h)},[])
 async function instalarApp(){
-if(instPrompt){instPrompt.prompt();const{outcome}=await instPrompt.userChoice;if(outcome==='accepted'){setInstPrompt(null);return}}
+if(instPrompt){instPrompt.prompt();await instPrompt.userChoice;setInstPrompt(null);return}
 setShowInst(true)}
   const[step,setStep]=useState('rol')
   const[rol,setRol]=useState(null)
@@ -36,7 +37,7 @@ setLoading(false);return
 }
 localStorage.setItem('geinser_modo',rol)}
 navigate('/')}
-  async function handleMagic(e){e.preventDefault();setLoading(true);setError('');const{error:err}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:window.location.origin}});if(err){setError('Error enviando el enlace');setLoading(false)}else{setMagicSent(true);setLoading(false)}}
+  async function handleMagic(e){localStorage.setItem('geinser_modo',rol);e.preventDefault();setLoading(true);setError('');const{error:err}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:window.location.origin}});if(err){setError('Error enviando el enlace');setLoading(false)}else{setMagicSent(true);setLoading(false)}}
   async function handleRecovery(e){e.preventDefault();setLoading(true);setError('');const{error:err}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+'/reset-password'});if(err){setError('Error');setLoading(false)}else{setRecoverySent(true);setLoading(false)}}
 
   const BG='#0d2d4a',AZ='#1e6fae',DO='#c9a227'
@@ -45,17 +46,20 @@ navigate('/')}
   const campo={width:'100%',padding:'13px 16px',border:'2px solid #e5e7eb',borderRadius:12,fontSize:14,outline:'none',boxSizing:'border-box',marginBottom:14,background:'#fafafa',fontFamily:'inherit'}
   const logoJSX=(
     <div style={{textAlign:'center',marginBottom:28}}>
-      <div style={{background:'linear-gradient(145deg,'+AZ+','+BG+')',borderRadius:18,width:70,height:70,display:'flex',alignItems:'center',justifyContent:'center',margin:'0 auto 12px',boxShadow:'0 6px 20px rgba(30,111,174,0.45)',position:'relative'}}>
-        <span style={{fontSize:36,fontWeight:900,color:DO,fontFamily:'Georgia,serif'}}>G</span>
-        <div style={{position:'absolute',bottom:-5,right:-5,background:DO,borderRadius:6,padding:'2px 5px',border:'2.5px solid #fff'}}>
-          <span style={{fontSize:8,fontWeight:900,color:BG,letterSpacing:0.5}}>PH</span>
-        </div>
-      </div>
-      <div style={{fontSize:22,fontWeight:900,color:BG,letterSpacing:2}}>GEINSER</div>
-      <div style={{fontSize:9,fontWeight:700,color:AZ,letterSpacing:5,marginTop:2}}>PROHORIZONTAL</div>
-      <div style={{width:40,height:2.5,background:'linear-gradient(90deg,'+AZ+','+DO+')',borderRadius:99,margin:'10px auto 0'}}/>
+      <img src="/logo-geinser.png" alt="Geinser Prohorizontal" style={{width:'100%',maxWidth:270}}/>
     </div>
   )
+
+  const ayudaInstalar=showInst&&<div onClick={()=>setShowInst(false)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.5)',zIndex:500,display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+<div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:16,padding:22,maxWidth:380,width:'100%'}}>
+<h3 style={{margin:'0 0 12px',fontSize:16,fontWeight:900,color:'#0d2d4a'}}>📲 Instalar la app</h3>
+<div style={{fontSize:13,color:'#374151',lineHeight:1.7}}>
+<p style={{margin:'0 0 10px'}}><strong>Android (Chrome):</strong><br/>Menú <strong>⋮</strong> (arriba a la derecha) → <strong>"Añadir a pantalla de inicio"</strong> → Añadir.</p>
+<p style={{margin:'0 0 10px'}}><strong>iPhone (Safari):</strong><br/>Botón <strong>Compartir</strong> (cuadro con flecha) → <strong>"Añadir a pantalla de inicio"</strong> → Añadir.</p>
+<p style={{margin:0,fontSize:12,color:'#6b7280'}}>La app quedará como un ícono en tu celular.</p>
+</div>
+<button onClick={()=>setShowInst(false)} style={{width:'100%',marginTop:14,background:'#0d2d4a',color:'#fff',border:'none',borderRadius:10,padding:10,fontWeight:800,cursor:'pointer'}}>Entendido</button>
+</div></div>
 
   if(step==='rol') return(
     <div style={fondo}><div style={tarjeta}>
@@ -73,19 +77,8 @@ navigate('/')}
           <div style={{fontSize:10,color:'#94a3b8',marginTop:2}}>Gestion en campo</div>
         </button>
       </div>
-      <div style={{background:'#f0f7ff',borderRadius:10,border:'1px solid #bfdbfe',padding:'10px 14px',display:'flex',gap:8,alignItems:'center'}}>
-        <span>📱</span><span style={{fontSize:11,color:'#1e40af',fontWeight:500}}>Instala la app en tu celular</span>
-      </div>
-{showInst&&<div onClick={()=>setShowInst(false)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.5)',zIndex:500,display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
-<div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:16,padding:22,maxWidth:380,width:'100%'}}>
-<h3 style={{margin:'0 0 12px',fontSize:16,fontWeight:900,color:'#0d2d4a'}}>📲 Crear acceso directo</h3>
-<div style={{fontSize:13,color:'#374151',lineHeight:1.7}}>
-<p style={{margin:'0 0 10px'}}><strong>Android (Chrome):</strong><br/>Menú <strong>⋮</strong> (arriba a la derecha) → <strong>"Añadir a pantalla de inicio"</strong> → Añadir.</p>
-<p style={{margin:'0 0 10px'}}><strong>iPhone (Safari):</strong><br/>Botón <strong>Compartir</strong> (cuadro con flecha) → <strong>"Añadir a pantalla de inicio"</strong> → Añadir.</p>
-<p style={{margin:0,fontSize:12,color:'#6b7280'}}>La app quedará como un ícono en tu celular.</p>
-</div>
-<button onClick={()=>setShowInst(false)} style={{width:'100%',marginTop:14,background:'#0d2d4a',color:'#fff',border:'none',borderRadius:10,padding:10,fontWeight:800,cursor:'pointer'}}>Entendido</button>
-</div></div>}
+      {!instalada&&<button type="button" onClick={instalarApp} style={{width:'100%',background:'#f0f7ff',borderRadius:10,border:'1px solid #bfdbfe',padding:'12px 14px',cursor:'pointer',color:'#1e40af',fontSize:13,fontWeight:700}}>📱 Instalar la app en este celular</button>}
+      {ayudaInstalar}
     </div></div>
   )
 
@@ -142,10 +135,11 @@ navigate('/')}
       {!magicSent&&(
         <div style={{borderTop:'1px solid #f1f5f9',paddingTop:12,marginTop:2}}>
           <button onClick={handleMagic} disabled={loading||!email} style={{width:'100%',background:'#f8fafc',border:'2px dashed #cbd5e1',borderRadius:12,padding:'11px',fontWeight:700,fontSize:13,cursor:'pointer',color:'#475569',opacity:!email?0.5:1}}>📧 Recibir enlace por correo</button>
-{rol==='delegado'&&<button type="button" onClick={instalarApp} style={{width:'100%',background:'#f0f7ff',border:'1.5px solid #bfdbfe',borderRadius:12,padding:'11px',fontWeight:800,fontSize:13,cursor:'pointer',color:'#1e6fae',marginTop:8}}>📲 Crear acceso directo en tu celular</button>}
+{!instalada&&<button type="button" onClick={instalarApp} style={{width:'100%',background:'#f0f7ff',border:'1.5px solid #bfdbfe',borderRadius:12,padding:'11px',fontWeight:800,fontSize:13,cursor:'pointer',color:'#1e6fae',marginTop:8}}>📲 Instalar la app en tu celular</button>}
         </div>
       )}
-      <p style={{textAlign:'center',fontSize:10,color:'#cbd5e1',marginTop:16}}>Geinser Prohorizontal 2025</p>
+      <p style={{textAlign:'center',fontSize:10,color:'#cbd5e1',marginTop:16}}>Geinser Prohorizontal</p>
+{ayudaInstalar}
     </div></div>
   )
               }

@@ -5,6 +5,7 @@ export function AuthProvider({children}){
   const[user,setUser]=useState(null)
   const[perfil,setPerfil]=useState(null)
   const[loading,setLoading]=useState(true)
+  const[fallo,setFallo]=useState('')
   const fetchedUid=useRef(null)
   const signOutTimer=useRef(null)
   useEffect(()=>{
@@ -23,7 +24,7 @@ export function AuthProvider({children}){
         return
       }
       if(signOutTimer.current){clearTimeout(signOutTimer.current);signOutTimer.current=null}
-      setUser(session?.user??null)
+      setUser(p=>p?.id===session?.user?.id?p:session?.user??null)
       if(session?.user){
         if(session.user.id!==fetchedUid.current)fetchPerfil(session.user.id)
       }else{
@@ -38,8 +39,12 @@ export function AuthProvider({children}){
   },[])
   async function fetchPerfil(uid){
     fetchedUid.current=uid
-    const{data}=await supabase.from('perfiles').select('*').eq('id',uid).single()
-    setPerfil(data);setLoading(false)
+    const{data,error}=await supabase.from('perfiles').select('*').eq('id',uid).maybeSingle()
+    if(error){fetchedUid.current=null;setFallo('No pudimos cargar tu perfil. Revisa la conexión a internet.')}
+    else if(!data)setFallo('Tu usuario no tiene un perfil asignado. Contacta al director.')
+    else if(data.activo===false)setFallo('Tu usuario está desactivado. Contacta al director.')
+    else{setFallo('');setPerfil(data)}
+    setLoading(false)
   }
   async function signIn(email,password){
     const{error}=await supabase.auth.signInWithPassword({email,password})
@@ -49,8 +54,8 @@ export function AuthProvider({children}){
     if(signOutTimer.current){clearTimeout(signOutTimer.current);signOutTimer.current=null}
     fetchedUid.current=null
     await supabase.auth.signOut()
-    setPerfil(null)
+    setUser(null);setPerfil(null);setFallo('')
   }
-  return <AuthContext.Provider value={{user,perfil,loading,signIn,signOut}}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{fallo,user,perfil,loading,signIn,signOut}}>{children}</AuthContext.Provider>
 }
 export const useAuth=()=>useContext(AuthContext)

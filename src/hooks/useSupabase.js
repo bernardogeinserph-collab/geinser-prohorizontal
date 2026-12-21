@@ -1,5 +1,6 @@
-import{useState,useEffect,useCallback}from'react'
+import{useState,useEffect,useCallback,useRef}from'react'
 import{supabase}from'../lib/supabase'
+import{limpiar}from'../lib/util'
 export function useTable(tabla,filtros={}){
   const[data,setData]=useState([])
   const[loading,setLoading]=useState(true)
@@ -13,14 +14,20 @@ export function useTable(tabla,filtros={}){
     setLoading(false)
   },[tabla,k])
   useEffect(()=>{load()},[load])
-  async function insert(item){
-    const{data:d,error:e}=await supabase.from(tabla).insert(item).select().single()
-    if(!e){setData(p=>[d,...p]);return{data:d,error:null}}
-    console.error('INSERT error',tabla,e)
-    return{data:null,error:e}
+  // Un doble toque en Guardar reutiliza el envio en curso: no crea registros repetidos
+  const enCurso=useRef(null)
+  function insert(item){
+    if(enCurso.current)return enCurso.current
+    enCurso.current=(async()=>{
+      const{data:d,error:e}=await supabase.from(tabla).insert(limpiar(item)).select().single()
+      if(!e){setData(p=>[d,...p]);return{data:d,error:null}}
+      console.error('INSERT error',tabla,e)
+      return{data:null,error:e}
+    })().catch(e=>({data:null,error:e})).finally(()=>{enCurso.current=null})
+    return enCurso.current
   }
   async function update(id,item){
-    const{data:d,error:e}=await supabase.from(tabla).update(item).eq('id',id).select().single()
+    const{data:d,error:e}=await supabase.from(tabla).update(limpiar(item)).eq('id',id).select().single()
     if(!e){setData(p=>p.map(x=>x.id===id?d:x));return{data:d,error:null}}
     console.error('UPDATE error',tabla,e)
     return{data:null,error:e}
