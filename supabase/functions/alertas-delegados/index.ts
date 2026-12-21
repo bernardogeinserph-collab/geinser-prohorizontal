@@ -30,8 +30,9 @@ function pendientes(p, cops, D, actividad, hoy) {
   const H = aFecha(hoy), mias = cops.filter((c) => c.delegado_id === p.id), r = { inactivo: null, edificios: [], total: 0 };
   if (!mias.length) return r;
   const u = diaCo(actividad);
-  if (!u) r.inactivo = { dias: null };
-  else {
+  if (!u) {
+    if (!p.created_at || -diasHasta(diaCo(p.created_at), H) >= DIAS_SIN_INGRESAR) r.inactivo = { dias: null };
+  } else {
     const n = -diasHasta(u, H);
     if (n >= DIAS_SIN_INGRESAR) r.inactivo = { dias: n, desde: larga(u) };
   }
@@ -88,11 +89,18 @@ Deno.serve(async (req) => {
       }
     };
     const [cops, perf, act, contratos, tareas, servicios_publicos] = await Promise.all(["copropiedades", "perfiles", "actividad_usuarios", "contratos", "tareas", "servicios_publicos"].map((t) => todo(t)));
+    const enviar = async (to, sub, html) => {
+      const c = new SMTPClient({ connection: { hostname: "smtp.gmail.com", port: 465, tls: true, auth: { username: USER, password: env("SMTP_PASS") } } });
+      await c.send({ from: `Geinser Prohorizontal <${USER}>`, to, subject: sub, html: html.replace(/\n/g, "") });
+      await c.close();
+    };
+    let muestra = null;
     const hoy = diaCo((/* @__PURE__ */ new Date()).toISOString()), res = [];
     for (const p of perf.filter((p2) => p2.rol === "delegado" && p2.activo !== false && p2.email)) {
       const r = pendientes(p, cops, { contratos, tareas, servicios_publicos }, act.find((a) => a.id === p.id)?.ultima, hoy);
       const o = { delegado: p.nombre, total: r.total, inactivo: r.inactivo?.dias ?? null };
       res.push(o);
+      if (r.total > (muestra?.r.total || 0)) muestra = { p, r };
       if (!r.total || modo !== "enviar") continue;
       const q = await db.from("alertas_enviadas").insert({ fecha: hoy, delegado_id: p.id, total: r.total });
       if (q.error) {
@@ -100,9 +108,7 @@ Deno.serve(async (req) => {
         continue;
       }
       try {
-        const c = new SMTPClient({ connection: { hostname: "smtp.gmail.com", port: 465, tls: true, auth: { username: USER, password: env("SMTP_PASS") } } });
-        await c.send({ from: `Geinser Prohorizontal <${USER}>`, to: p.email, subject: asunto(r), html: correo(p.nombre, r, APP).replace(/\n/g, "") });
-        await c.close();
+        await enviar(p.email, asunto(r), correo(p.nombre, r, APP));
         o.estado = "enviado";
       } catch (e) {
         console.error(p.id, e);
@@ -110,6 +116,7 @@ Deno.serve(async (req) => {
         await db.from("alertas_enviadas").delete().eq("fecha", hoy).eq("delegado_id", p.id);
       }
     }
+    if (modo === "muestra" && muestra) await enviar(env("DIRECTOR_EMAIL") || USER, "[Muestra] " + asunto(muestra.r), correo(muestra.p.nombre, muestra.r, APP));
     return J({ ok: !res.some((o) => o.estado === "error"), modo: modo || "revision", res });
   } catch (e) {
     console.error(e);

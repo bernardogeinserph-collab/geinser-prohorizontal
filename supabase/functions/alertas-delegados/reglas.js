@@ -12,7 +12,7 @@ export function pendientes(p,cops,D,actividad,hoy){
 const H=aFecha(hoy),mias=cops.filter(c=>c.delegado_id===p.id),r={inactivo:null,edificios:[],total:0}
 if(!mias.length)return r
 const u=diaCo(actividad)
-if(!u)r.inactivo={dias:null};else{const n=-diasHasta(u,H);if(n>=DIAS_SIN_INGRESAR)r.inactivo={dias:n,desde:larga(u)}}
+if(!u){if(!p.created_at||-diasHasta(diaCo(p.created_at),H)>=DIAS_SIN_INGRESAR)r.inactivo={dias:null}}else{const n=-diasHasta(u,H);if(n>=DIAS_SIN_INGRESAR)r.inactivo={dias:n,desde:larga(u)}}
 let mes=hoy.slice(0,7);if(H.getDate()<DIA_CONSUMOS){const d=new Date(H.getFullYear(),H.getMonth()-1,1);mes=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
 for(const c of[...mias].sort((a,b)=>a.nombre.localeCompare(b.nombre))){const de=t=>D[t].filter(x=>x.copropiedad_id===c.id)
 const contratos=de('contratos').filter(x=>x.estado!=='Cancelado'&&x.fecha_vencimiento).map(x=>({d:diasHasta(x.fecha_vencimiento,H),x})).filter(o=>o.d<=90).sort((a,b)=>a.d-b.d)
